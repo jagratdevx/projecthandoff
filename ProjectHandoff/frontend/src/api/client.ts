@@ -281,6 +281,11 @@ export function fetchMe(): Promise<MeResponse> {
   return api("/api/auth/me");
 }
 
+/** Deployment history recorded by the host's auto-updater. */
+export function fetchDeployments(): Promise<import("./types").DeploymentsResponse> {
+  return api("/api/deployments");
+}
+
 /** Make another (active or archived) membership the current team. */
 export function switchTeam(teamId: string): Promise<{ ok: boolean; team: Team; state: string }> {
   return api(`/api/teams/${encodeURIComponent(teamId)}/switch`, { method: "POST" });

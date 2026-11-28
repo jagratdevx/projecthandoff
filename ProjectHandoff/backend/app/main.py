@@ -17,7 +17,7 @@ from app.routers import (
     auth as auth_router,
     dashboard as dashboard_router,
     setup as setup_router,
-    subteams as subteams_router,
+    departments as departments_router,
     sync as sync_router,
     events as events_router,
     handovers as handovers_router,
@@ -183,7 +183,7 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
     app.include_router(auth_router.router)
     app.include_router(teams_router.router)
     app.include_router(teams_router.invitations_router)
-    app.include_router(subteams_router.router)
+    app.include_router(departments_router.router)
     app.include_router(projects_router.router)
     app.include_router(tasks_router.router)
     app.include_router(tasks_router.comments_router)

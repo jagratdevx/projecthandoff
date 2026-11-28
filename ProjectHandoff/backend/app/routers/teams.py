@@ -51,7 +51,7 @@ from app.services.memberships import (
     set_membership_role,
     set_membership_state,
 )
-from app.services.subteams import get_subteam
+from app.services.departments import get_department
 
 logger = logging.getLogger("projecthandoff")
 
@@ -62,8 +62,8 @@ INVITE_TTL_DAYS = 7
 
 # Team-scoped CSV tables (everything that moves into the team's Drive folder)
 TEAM_TABLES = (
-    "projects", "events", "departments", "department_members", "subteams",
-    "subteam_members", "subteam_activity",
+    "projects", "events", "departments", "department_members", "departments",
+    "department_members", "department_activity",
     "tasks", "handovers", "comments", "task_status_requests", "attachments",
 )
 
@@ -762,8 +762,8 @@ async def create_invitation(team_id: str, payload: InviteCreateIn, user: Current
     users = await db.query("users")
     if any(u.get("email", "").lower() == payload.email.lower() and u.get("team_id") == team_id for u in users):
         raise HTTPException(status_code=409, detail="This person is already a member of the team")
-    if payload.subteam_id and await get_subteam(db, team_id, payload.subteam_id) is None:
-        raise HTTPException(status_code=400, detail="That subteam does not belong to your team")
+    if payload.department_id and await get_department(db, team_id, payload.department_id) is None:
+        raise HTTPException(status_code=400, detail="That department does not belong to your team")
 
     raw_token = secrets.token_urlsafe(24)
     expires_at = (datetime.now(timezone.utc) + timedelta(days=INVITE_TTL_DAYS)).isoformat()
@@ -775,8 +775,8 @@ async def create_invitation(team_id: str, payload: InviteCreateIn, user: Current
         "token_hash": hash_token(raw_token),
         "expires_at": expires_at,
         "status": "pending",
-        "subteam_id": payload.subteam_id,
-        "subteam_role": payload.subteam_role,
+        "department_id": payload.department_id,
+        "department_role": payload.department_role,
     }
     await db.insert("invitations", invitation)
     await log_activity(
@@ -849,14 +849,14 @@ async def validate_invitation(token: str, db: DbDep) -> dict:
     if team.get("status") != "active":
         raise HTTPException(status_code=400, detail="This team's event is complete; invite links are no longer active")
     result = {"team_name": team["name"], "team_id": team["team_id"], "role": invite["role"], "email": invite["email"]}
-    subteam_id = invite.get("subteam_id", "")
-    if subteam_id:
-        subteam = await get_subteam(db, team["team_id"], subteam_id)
-        if subteam is None:
-            raise HTTPException(status_code=400, detail="This invitation points to a subteam that no longer exists")
+    department_id = invite.get("department_id", "")
+    if department_id:
+        department = await get_department(db, team["team_id"], department_id)
+        if department is None:
+            raise HTTPException(status_code=400, detail="This invitation points to a department that no longer exists")
         result.update({
-            "subteam_id": subteam_id,
-            "subteam_name": subteam.get("name", ""),
-            "subteam_role": invite.get("subteam_role", "volunteer"),
+            "department_id": department_id,
+            "department_name": department.get("name", ""),
+            "department_role": invite.get("department_role", "volunteer"),
         })
     return result

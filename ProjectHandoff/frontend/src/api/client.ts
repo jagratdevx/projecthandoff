@@ -272,7 +272,7 @@ export async function downloadAttachment(attachmentId: string, fileName: string)
 export interface MeResponse {
   user: User;
   team: Team | null;
-  subteams?: User["subteams"];
+  departments?: User["departments"];
   teams: TeamMembership[];
   can_create_team: boolean;
 }

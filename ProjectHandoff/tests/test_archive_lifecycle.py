@@ -3,9 +3,9 @@ from __future__ import annotations
 from conftest import auth_headers, invite_and_join, register
 
 
-def _create_subteam(client, team, name="Design"):
+def _create_department(client, team, name="Design"):
     response = client.post(
-        f"/api/teams/{team['team_id']}/subteams",
+        f"/api/teams/{team['team_id']}/departments",
         json={"name": name, "description": ""},
         headers=team["headers"],
     )
@@ -13,10 +13,10 @@ def _create_subteam(client, team, name="Design"):
     return response.json()
 
 
-def test_subteam_invite_binds_email_and_role(client, team):
-    subteam = _create_subteam(client, team)
+def test_department_invite_binds_email_and_role(client, team):
+    department = _create_department(client, team)
     invited = client.post(
-        f"/api/teams/{team['team_id']}/subteams/{subteam['subteam_id']}/invitations",
+        f"/api/teams/{team['team_id']}/departments/{department['department_id']}/invitations",
         json={"email": "scoped@test.dev", "role": "coordinator"},
         headers=team["headers"],
     )
@@ -25,20 +25,20 @@ def test_subteam_invite_binds_email_and_role(client, team):
 
     checked = client.get(f"/api/invitations/validate?token={token}")
     assert checked.status_code == 200
-    assert checked.json()["subteam_role"] == "coordinator"
-    assert checked.json()["subteam_name"] == "Design"
+    assert checked.json()["department_role"] == "coordinator"
+    assert checked.json()["department_name"] == "Design"
 
     user = register(client, "scoped@test.dev", "Scoped Volunteer", invite_token=token)
     me = client.get("/api/auth/me", headers=auth_headers(user["token"]))
     assert me.status_code == 200
     assert any(
-        row["subteam_id"] == subteam["subteam_id"] and row["role"] == "coordinator"
-        for row in me.json()["subteams"]
+        row["department_id"] == department["department_id"] and row["role"] == "coordinator"
+        for row in me.json()["departments"]
     )
 
 
 def test_complete_team_makes_memories_readonly_and_unlocks_new_team(client, team):
-    subteam = _create_subteam(client, team)
+    department = _create_department(client, team)
 
     completed = client.post(
         f"/api/teams/{team['team_id']}/complete",
@@ -56,7 +56,7 @@ def test_complete_team_makes_memories_readonly_and_unlocks_new_team(client, team
     assert any(row["team_id"] == team["team_id"] for row in memories.json())
 
     sub_log = client.get(
-        f"/api/archive/{team['team_id']}/subteams/{subteam['subteam_id']}/activity",
+        f"/api/archive/{team['team_id']}/departments/{department['department_id']}/activity",
         headers=team["headers"],
     )
     assert sub_log.status_code == 200
@@ -65,7 +65,7 @@ def test_complete_team_makes_memories_readonly_and_unlocks_new_team(client, team
         "/api/projects",
         json={
             "name": "Not allowed",
-            "subteam_id": subteam["subteam_id"],
+            "department_id": department["department_id"],
             "requirements": "Should still be blocked by archive",
         },
         headers=team["headers"],

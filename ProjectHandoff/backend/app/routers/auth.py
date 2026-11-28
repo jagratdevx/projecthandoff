@@ -19,7 +19,7 @@ from app.services.memberships import (
     memberships_for_user as team_memberships_for_user,
     set_current_membership,
 )
-from app.services.subteams import add_membership, get_subteam, memberships_for
+from app.services.departments import add_membership, get_department, memberships_for
 
 import logging
 
@@ -50,7 +50,7 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
         raise HTTPException(status_code=409, detail="An account with this email already exists")
 
     team_id, role = "", "member"
-    subteam_id, subteam_role = "", "volunteer"
+    department_id, department_role = "", "volunteer"
     if payload.invite_token:
         invites = await db.query("invitations")
         token_hash = hash_token(payload.invite_token.strip())
@@ -69,10 +69,10 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
         if team is None:
             raise HTTPException(status_code=400, detail="The invited team no longer exists")
         team_id, role = invite["team_id"], invite["role"]
-        subteam_id = invite.get("subteam_id", "")
-        subteam_role = invite.get("subteam_role", "") or "volunteer"
-        if subteam_id and await get_subteam(db, team_id, subteam_id) is None:
-            raise HTTPException(status_code=400, detail="This invitation points to a subteam that no longer exists")
+        department_id = invite.get("department_id", "")
+        department_role = invite.get("department_role", "") or "volunteer"
+        if department_id and await get_department(db, team_id, department_id) is None:
+            raise HTTPException(status_code=400, detail="This invitation points to a department that no longer exists")
 
         def consume(rows: list[dict]) -> list[dict]:
             for row in rows:
@@ -111,8 +111,8 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
         )
         if is_current:
             await set_current_membership(db, user_id, team_id)
-        if subteam_id:
-            await add_membership(db, team_id, subteam_id, user_id, subteam_role, "")
+        if department_id:
+            await add_membership(db, team_id, department_id, user_id, department_role, "")
         await _log_join(db, team_id, user)
         from app.services.drive.google_drive import GoogleDriveBackend
 
@@ -153,7 +153,7 @@ async def login(payload: LoginIn, db: DbDep, settings: SettingsDep) -> dict:
 
 @router.post("/invitations/accept")
 async def accept_invitation(payload: InviteAcceptIn, user: CurrentUser, db: DbDep) -> dict:
-    """Let an existing account use a team/subteam invite link without re-registering."""
+    """Let an existing account use a team/department invite link without re-registering."""
     email = user.get("email", "").lower().strip()
     token_hash = hash_token(payload.invite_token.strip())
     invites = await db.query("invitations")
@@ -177,10 +177,10 @@ async def accept_invitation(payload: InviteAcceptIn, user: CurrentUser, db: DbDe
         raise HTTPException(status_code=409, detail="You already belong to a different active team")
     joining_new_team = not active
 
-    subteam_id = invite.get("subteam_id", "")
-    subteam_role = invite.get("subteam_role", "") or "volunteer"
-    if subteam_id and await get_subteam(db, team_id, subteam_id) is None:
-        raise HTTPException(status_code=400, detail="This invitation points to a subteam that no longer exists")
+    department_id = invite.get("department_id", "")
+    department_role = invite.get("department_role", "") or "volunteer"
+    if department_id and await get_department(db, team_id, department_id) is None:
+        raise HTTPException(status_code=400, detail="This invitation points to a department that no longer exists")
 
     def consume(rows: list[dict]) -> list[dict]:
         for row in rows:
@@ -209,10 +209,10 @@ async def accept_invitation(payload: InviteAcceptIn, user: CurrentUser, db: DbDe
     team_row = next((t for t in await db.query("teams") if t.get("team_id") == team_id), None)
     if team_row and team_row.get("drive_folder_id"):
         await share_resources_with_member(db, team_id, email)
-    if subteam_id:
-        await add_membership(db, team_id, subteam_id, user["user_id"], subteam_role, "")
+    if department_id:
+        await add_membership(db, team_id, department_id, user["user_id"], department_role, "")
     await _log_join(db, team_id, user)
-    return {"ok": True, "team_id": team_id, "subteam_id": subteam_id}
+    return {"ok": True, "team_id": team_id, "department_id": department_id}
 
 
 @router.post("/account/reset")
@@ -260,15 +260,15 @@ async def reset_account(payload: AccountResetIn, user: CurrentUser, db: DbDep) -
 @router.get("/me")
 async def me(user: CurrentUser, db: DbDep) -> dict:
     team = None
-    subteams = []
+    departments = []
     if user.get("team_id"):
         teams = await db.query("teams")
         team = next((t for t in teams if t.get("team_id") == user["team_id"]), None)
         memberships = await memberships_for(db, user["team_id"], user["user_id"])
         if memberships:
-            names = {row["subteam_id"]: row.get("name", "") for row in await db.query("subteams", user["team_id"])}
-            subteams = [
-                {"subteam_id": sid, "name": names.get(sid, ""), "role": role}
+            names = {row["department_id"]: row.get("name", "") for row in await db.query("departments", user["team_id"])}
+            departments = [
+                {"department_id": sid, "name": names.get(sid, ""), "role": role}
                 for sid, role in sorted(memberships.items(), key=lambda item: names.get(item[0], "").casefold())
             ]
     all_teams = await db.query("teams")
@@ -293,7 +293,7 @@ async def me(user: CurrentUser, db: DbDep) -> dict:
     return {
         "user": user,
         "team": team,
-        "subteams": subteams,
+        "departments": departments,
         "teams": team_rows,
         "can_create_team": can_create_team,
     }

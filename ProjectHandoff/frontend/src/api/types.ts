@@ -1,5 +1,5 @@
 export type Role = "owner" | "admin" | "council" | "teacher" | "coordinator" | "member";
-export type SubteamRole = "coordinator" | "volunteer";
+export type DepartmentRole = "coordinator" | "volunteer";
 export type TaskStatus = "Not Started" | "In Progress" | "Blocked" | "Under Review" | "Completed";
 export type Priority = "Low" | "Medium" | "High" | "Critical";
 export type ProjectStatus = "Planning" | "Active" | "On Hold" | "Completed" | "Archived";
@@ -14,7 +14,7 @@ export interface User {
   team_id: string;
   joined_at: string;
   status: "active" | "inactive";
-  subteams?: Array<{ subteam_id: string; name: string; role: SubteamRole }>;
+  departments?: Array<{ department_id: string; name: string; role: DepartmentRole }>;
 }
 
 export interface Team {
@@ -46,24 +46,10 @@ export interface ArchiveSummary {
   counts: Record<string, number>;
 }
 
-/** GET/POST/DELETE /api/teams/{id}/subteams */
-export interface Subteam {
-  subteam_id: string;
-  team_id: string;
-  name: string;
-  description: string;
-  folder_id: string;
-  folder_url: string | null;
-  created_at: string;
-  my_role?: SubteamRole | "";
-  member_count?: number;
-  can_manage?: boolean;
-}
-
-export interface SubteamMember {
-  subteam_id: string;
+export interface DepartmentMember {
+  department_id: string;
   user_id: string;
-  role: SubteamRole;
+  role: DepartmentRole;
   added_by: string;
   added_at: string;
   name?: string;
@@ -92,16 +78,16 @@ export interface Project {
   priority: Priority;
   created_at: string;
   updated_at: string;
-  subteam_id: string;
+  department_id: string;
   requirements: string;
   owner_name?: string;
-  subteam_name?: string;
-  /** Present on project detail; members assignable to this project's subteam. */
-  assignable_members?: SubteamMember[];
+  department_name?: string;
+  /** Present on project detail; members assignable to this project's department. */
+  assignable_members?: DepartmentMember[];
   progress?: { total: number; completed: number };
 }
 
-/** A team user or a subteam membership enlisted as an assignable project member. */
+/** A team user or a department membership enlisted as an assignable project member. */
 export type ProjectMember = Pick<User, "user_id"> & { name?: string; email?: string };
 
 export interface Task {
@@ -119,8 +105,6 @@ export interface Task {
   version: string;
   created_at: string;
   updated_at: string;
-  /** Derived from the task's project (or its legacy subteam) by the backend. */
-  subteam_id: string;
   assignee_name?: string;
   task_title?: string;
 }
@@ -165,8 +149,8 @@ export interface Handover {
   task_title?: string;
   previous_owner_name?: string;
   proposed_owner_name?: string;
-  subteam_id?: string;
-  subteam_name?: string;
+  department_id?: string;
+  department_name?: string;
   can_approve?: boolean;
 }
 
@@ -193,6 +177,13 @@ export interface Department {
   member_ids?: string[];
   member_count?: number;
   progress?: { total: number; completed: number };
+  event_name?: string;
+  folder_id?: string;
+  folder_url?: string | null;
+  created_at?: string;
+  team_id?: string;
+  my_role?: DepartmentRole | "";
+  can_manage?: boolean;
 }
 
 export interface Activity {
@@ -205,8 +196,8 @@ export interface Activity {
   description: string;
   timestamp: string;
   user_name?: string;
-  subteam_id?: string;
-  /** "main" or "subteam" — archived feeds separate the two sources. */
+  department_id?: string;
+  /** "main" or "department" — archived feeds separate the two sources. */
   source?: string;
 }
 
@@ -229,8 +220,8 @@ export interface Invitation {
   status: "pending" | "accepted" | "revoked" | "expired";
   token?: string;
   invite_url?: string;
-  subteam_id?: string;
-  subteam_role?: SubteamRole;
+  department_id?: string;
+  department_role?: DepartmentRole;
 }
 
 export interface DashboardData {

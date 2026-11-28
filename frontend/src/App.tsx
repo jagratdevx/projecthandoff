@@ -5,8 +5,6 @@ import { Layout } from "./components/Layout";
 import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { Spinner } from "./components/ui";
 import { Dashboard } from "./pages/Dashboard";
-import { Projects } from "./pages/Projects";
-import { ProjectDetail } from "./pages/ProjectDetail";
 import { Tasks } from "./pages/Tasks";
 import { TaskDetail } from "./pages/TaskDetail";
 import { Handovers } from "./pages/Handovers";
@@ -14,7 +12,6 @@ import { HandoverDetail } from "./pages/HandoverDetail";
 import { Events } from "./pages/Events";
 import { EventDetail } from "./pages/EventDetail";
 import { TeamPage } from "./pages/Team";
-import { SubteamProjects } from "./pages/SubteamProjects";
 import { Memories } from "./pages/Memories";
 import { ActivityPage } from "./pages/Activity";
 import { Settings } from "./pages/Settings";
@@ -70,14 +67,12 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<AuthGate><Login /></AuthGate>} />
         <Route path="/register" element={<AuthGate><Register /></AuthGate>} />
-        <Route path="/join" element={<AuthGate><JoinTeam /></AuthGate>} />
+        <Route path="/join" element={<JoinTeam />} />
         <Route path="/setup" element={<Setup />} />
 
         <Route element={<ProtectedLayout />}>
           <Route path="/" element={<Navigate to="/dashboard" replace />} />
           <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/projects" element={<Projects />} />
-          <Route path="/projects/:id" element={<ProjectDetail />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/tasks/:id" element={<TaskDetail />} />
           <Route path="/handovers" element={<Handovers />} />
@@ -85,7 +80,6 @@ export default function App() {
           <Route path="/events" element={<Events />} />
           <Route path="/events/:id" element={<EventDetail />} />
           <Route path="/team" element={<TeamPage />} />
-          <Route path="/team/subteams/:subteamId/projects" element={<SubteamProjects />} />
           <Route path="/memories" element={<RouteErrorBoundary label="Memories"><Memories /></RouteErrorBoundary>} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/settings" element={<Settings />} />

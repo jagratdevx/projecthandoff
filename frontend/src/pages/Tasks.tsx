@@ -2,10 +2,10 @@ import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ListChecks, Plus } from "lucide-react";
 import { api } from "../api/client";
-import type { Project, Task } from "../api/types";
+import type { Department, Task } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useMembers } from "../hooks/useMembers";
-import { useSubteamMembers } from "../hooks/useSubteamMembers";
+import { useDepartmentMembers } from "../hooks/useDepartmentMembers";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 import {
@@ -27,7 +27,7 @@ const TASK_STATUSES = ["All", "Not Started", "In Progress", "Blocked", "Under Re
 interface TaskForm {
   title: string;
   description: string;
-  project_id: string;
+  department_id: string;
   assigned_to: string;
   deadline: string;
   priority: string;
@@ -37,7 +37,7 @@ interface TaskForm {
 const EMPTY_TASK: TaskForm = {
   title: "",
   description: "",
-  project_id: "",
+  department_id: "",
   assigned_to: "",
   deadline: "",
   priority: "Medium",
@@ -48,12 +48,12 @@ export function Tasks() {
   const { user } = useAuth();
   const canAddTask =
     ["owner", "admin", "council", "teacher"].includes(user?.role ?? "") ||
-    !!user?.subteams?.some((s) => s.role === "coordinator");
+    !!user?.departments?.some((s) => s.role === "coordinator");
   const members = useMembers();
   const toast = useToast();
   const [statusFilter, setStatusFilter] = useState<(typeof TASK_STATUSES)[number]>("All");
   const [assigneeFilter, setAssigneeFilter] = useState("");
-  const [projectFilter, setProjectFilter] = useState("");
+  const [departmentFilter, setDepartmentFilter] = useState("");
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState<TaskForm>(EMPTY_TASK);
@@ -64,21 +64,19 @@ export function Tasks() {
     const params = new URLSearchParams();
     if (statusFilter !== "All") params.set("status", statusFilter);
     if (assigneeFilter) params.set("assigned_to", assigneeFilter);
-    if (projectFilter) params.set("project_id", projectFilter);
+    if (departmentFilter) params.set("department_id", departmentFilter);
     if (query.trim()) params.set("q", query.trim());
     const qs = params.toString();
     return `/api/tasks${qs ? `?${qs}` : ""}`;
-  }, [statusFilter, assigneeFilter, projectFilter, query]);
+  }, [statusFilter, assigneeFilter, departmentFilter, query]);
 
   const { data: tasks, loading, error, reload } = useResource<Task[]>(() => api(queryPart), [queryPart], 15000);
-  const { data: projects } = useResource<Project[]>(() => api("/api/projects"), [], 60000);
-  // Projects are already scoped by the backend; assignees come from the
-  // selected project's subteam so the server never rejects the selection.
-  const selectedSubteamId = projects?.find((p) => p.project_id === form.project_id)?.subteam_id ?? "";
-  const { members: subteamAssignees } = useSubteamMembers(selectedSubteamId || null);
-  const assignable = selectedSubteamId ? subteamAssignees : members;
+  const { data: departments } = useResource<Department[]>(() => api("/api/departments"), [], 60000);
+  const selectedDepartmentId = form.department_id;
+  const { members: departmentAssignees } = useDepartmentMembers(selectedDepartmentId || null);
+  const assignable = selectedDepartmentId ? departmentAssignees : members;
 
-  const projectName = (id: string) => projects?.find((p) => p.project_id === id)?.name;
+  const departmentName = (id: string) => departments?.find((d) => d.department_id === id)?.name;
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -89,7 +87,7 @@ export function Tasks() {
         method: "POST",
         body: {
           ...form,
-          project_id: form.project_id || undefined,
+          department_id: form.department_id || undefined,
           assigned_to: form.assigned_to || undefined,
         },
       });
@@ -152,15 +150,15 @@ export function Tasks() {
               ))}
           </Select>
           <Select
-            value={projectFilter}
-            onChange={(e) => setProjectFilter(e.target.value)}
+            value={departmentFilter}
+            onChange={(e) => setDepartmentFilter(e.target.value)}
             className="w-full sm:w-auto sm:max-w-[220px]"
-            aria-label="Filter by project"
+            aria-label="Filter by department"
           >
-            <option value="">All projects</option>
-            {(projects ?? []).map((p) => (
-              <option key={p.project_id} value={p.project_id}>
-                {p.name}
+            <option value="">All departments</option>
+            {(departments ?? []).map((d) => (
+              <option key={d.department_id} value={d.department_id}>
+                {d.name}
               </option>
             ))}
           </Select>
@@ -202,7 +200,7 @@ export function Tasks() {
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium text-stone-900 dark:text-stone-100">{task.title}</p>
                     <p className="truncate text-xs text-stone-500">
-                      {task.project_id ? `${projectName(task.project_id) ?? "Project"} · ` : ""}
+                      {task.department_id ? `${departmentName(task.department_id) ?? "Department"} · ` : ""}
                       {assignee} · {task.deadline ? (overdue ? "overdue " : "due ") + formatDate(task.deadline) : "no deadline"}
                     </p>
                   </div>
@@ -227,17 +225,17 @@ export function Tasks() {
             <Textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <Field label="Project" hint="Only projects in your subteams are shown.">
-              <Select value={form.project_id} onChange={(e) => setForm({ ...form, project_id: e.target.value, assigned_to: "" })}>
+            <Field label="Department" hint="Members of the selected department can be assigned.">
+              <Select value={form.department_id} onChange={(e) => setForm({ ...form, department_id: e.target.value, assigned_to: "" })}>
                 <option value="">None</option>
-                {(projects ?? []).map((p) => (
-                  <option key={p.project_id} value={p.project_id}>
-                    {p.name}
+                {(departments ?? []).map((d) => (
+                  <option key={d.department_id} value={d.department_id}>
+                    {d.name}
                   </option>
                 ))}
               </Select>
             </Field>
-            <Field label="Assignee" hint={selectedSubteamId ? "Members of the selected project's subteam only." : undefined}>
+            <Field label="Assignee" hint={selectedDepartmentId ? "Members of the selected department only." : undefined}>
               <Select value={form.assigned_to} onChange={(e) => setForm({ ...form, assigned_to: e.target.value })}>
                 <option value="">Unassigned</option>
                 {assignable.map((m) => (

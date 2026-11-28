@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+from collections import Counter
+
 from fastapi import APIRouter, HTTPException
 
 from app.deps import CurrentUser, DbDep, require_roles, require_team
-from app.services.subteams import has_full_access
+from app.services.departments import has_full_access
 from app.schemas.api import (
     DepartmentCreateIn,
     DepartmentMemberIn,
@@ -24,6 +26,27 @@ from app.services.csvstore import now_iso, new_id
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 departments_router = APIRouter(prefix="/api/departments", tags=["departments"])
+
+
+@departments_router.get("")
+async def list_departments(user: CurrentUser, db: DbDep) -> list[dict]:
+    """Every department in the current team, used by the Events and Tasks screens."""
+    team_id = require_team(user)
+    events = {
+        row.get("event_id", ""): row.get("name", "")
+        for row in await db.query("events", team_id)
+    }
+    memberships = await db.query("department_members", team_id)
+    counts = Counter(row.get("department_id", "") for row in memberships)
+    rows = []
+    for dept in await db.query("departments", team_id):
+        dept_id = dept.get("department_id", "")
+        rows.append({
+            **dept,
+            "event_name": events.get(dept.get("event_id", ""), ""),
+            "member_count": counts.get(dept_id, 0),
+        })
+    return sorted(rows, key=lambda row: (row.get("name", "").casefold(), row.get("created_at", "")))
 
 
 async def _get_event(db: DbDep, user: CurrentUser, event_id: str) -> dict:

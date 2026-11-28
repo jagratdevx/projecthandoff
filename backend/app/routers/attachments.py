@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 
 from app.deps import CurrentUser, DbDep, SettingsDep, require_roles, require_team
-from app.services.subteams import has_full_access
+from app.services.departments import has_full_access
 from app.services.activity import ACTION_FILE_DELETED, ACTION_FILE_UPLOADED, log_activity
 from app.services.csvstore import now_iso, new_id
 from app.services.uploads import UploadValidationError, guess_mimetype, validate_upload

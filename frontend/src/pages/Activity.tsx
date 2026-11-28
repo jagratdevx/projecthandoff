@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Bot, FileText, Handshake, History, ListPlus, RefreshCcw, UserPlus, Users } from "lucide-react";
 import { api } from "../api/client";
-import type { Activity, Subteam } from "../api/types";
+import type { Activity, Department } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useAuth } from "../state/AuthContext";
 import { Button, EmptyState, PageHeader, Select, SkeletonList } from "../components/ui";
@@ -15,8 +15,7 @@ const ICONS: Record<string, typeof History> = {
   team: UserPlus,
   project: Bot,
   event: Bot,
-  department: Bot,
-  subteam: Users,
+  department: Users,
   comment: History,
 };
 
@@ -31,10 +30,10 @@ const PAGE_SIZE = 40;
 export function ActivityPage() {
   const { team } = useAuth();
   const [params, setParams] = useSearchParams();
-  const subteamId = params.get("subteam_id") ?? "";
+  const departmentId = params.get("department_id") ?? "";
 
-  const { data: subteams } = useResource<Subteam[]>(
-    () => (team ? api(`/api/teams/${team.team_id}/subteams`) : Promise.resolve([])),
+  const { data: departments } = useResource<Department[]>(
+    () => (team ? api(`/api/teams/${team.team_id}/departments`) : Promise.resolve([])),
     [team?.team_id],
     0,
   );
@@ -42,22 +41,22 @@ export function ActivityPage() {
   const { data, loading, error } = useResource<{ items: Activity[]; total: number }>(
     () => {
       const query = new URLSearchParams({ limit: String(PAGE_SIZE), offset: "0" });
-      if (subteamId) query.set("subteam_id", subteamId);
+      if (departmentId) query.set("department_id", departmentId);
       return api(`/api/activity?${query.toString()}`);
     },
-    [subteamId],
+    [departmentId],
     15000,
   );
   const [visible, setVisible] = useState(PAGE_SIZE);
 
   useEffect(() => {
     setVisible(PAGE_SIZE);
-  }, [subteamId]);
+  }, [departmentId]);
 
   const changeScope = (value: string) => {
     const next = new URLSearchParams(params);
-    if (value) next.set("subteam_id", value);
-    else next.delete("subteam_id");
+    if (value) next.set("department_id", value);
+    else next.delete("department_id");
     setParams(next);
   };
 
@@ -70,15 +69,15 @@ export function ActivityPage() {
         subtitle="Audit-style timeline of everything happening in your team"
         actions={
           <Select
-            value={subteamId}
+            value={departmentId}
             onChange={(e) => changeScope(e.target.value)}
             className="w-full sm:w-48"
             aria-label="Activity scope"
           >
             <option value="">Main team</option>
-            {(subteams ?? []).map((subteam) => (
-              <option key={subteam.subteam_id} value={subteam.subteam_id}>
-                {subteam.name}
+            {(departments ?? []).map((department) => (
+              <option key={department.department_id} value={department.department_id}>
+                {department.name}
               </option>
             ))}
           </Select>

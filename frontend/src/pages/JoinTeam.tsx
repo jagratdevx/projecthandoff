@@ -10,15 +10,15 @@ interface ValidateResponse {
   team_id: string;
   role: string;
   email: string;
-  subteam_id?: string;
-  subteam_name?: string;
-  subteam_role?: string;
+  department_id?: string;
+  department_name?: string;
+  department_role?: string;
 }
 
 export function JoinTeam() {
   const [params] = useSearchParams();
   const token = params.get("token") ?? "";
-  const { register } = useAuth();
+  const { register, user, refresh } = useAuth();
   const navigate = useNavigate();
 
   const [validation, setValidation] = useState<ValidateResponse | null>(null);
@@ -29,6 +29,8 @@ export function JoinTeam() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [accepting, setAccepting] = useState(false);
+  const [acceptError, setAcceptError] = useState<string | null>(null);
 
   if (token && !checked) {
     setChecked(true);
@@ -55,13 +57,30 @@ export function JoinTeam() {
     }
   };
 
+  const acceptExistingAccount = async () => {
+    setAcceptError(null);
+    setAccepting(true);
+    try {
+      await api("/api/auth/invitations/accept", {
+        method: "POST",
+        body: { invite_token: token },
+      });
+      await refresh();
+      navigate("/dashboard");
+    } catch (err) {
+      setAcceptError(err instanceof Error ? err.message : "Could not accept the invitation");
+    } finally {
+      setAccepting(false);
+    }
+  };
+
   return (
     <AuthShell
       title="Join your team"
-      subtitle="Finish setting up your account to accept the invitation."
+      subtitle={user ? "Accept this invitation with your existing account." : "Finish setting up your account to accept the invitation."}
       footer={
-        <Link to="/login" className="link-accent">
-          Back to sign in
+        <Link to={user ? "/dashboard" : "/login"} className="link-accent">
+          {user ? "Back to dashboard" : "Back to sign in"}
         </Link>
       }
     >
@@ -70,15 +89,27 @@ export function JoinTeam() {
           <p className="text-sm text-stone-500 dark:text-stone-400">Validating invitation…</p>
         ) : validationError ? (
           <ErrorNote message={validationError} />
+        ) : validation && user ? (
+          <div className="space-y-4">
+            <p className="rounded-xl bg-brand-50 px-3.5 py-3 text-sm leading-relaxed text-brand-900 ring-1 ring-inset ring-brand-600/10 dark:bg-brand-500/10 dark:text-brand-200 dark:ring-brand-400/20">
+              You are signed in as <strong className="font-semibold">{user.email}</strong> and have been invited to join{" "}
+              <strong className="font-semibold">{validation.team_name}</strong> as{" "}
+              <strong className="font-semibold">{validation.role}</strong>.
+            </p>
+            {acceptError && <ErrorNote message={acceptError} />}
+            <Button onClick={() => void acceptExistingAccount()} loading={accepting} className="w-full">
+              Accept invitation
+            </Button>
+          </div>
         ) : validation ? (
           <form onSubmit={submit} className="space-y-4">
             <p className="rounded-xl bg-brand-50 px-3.5 py-3 text-sm leading-relaxed text-brand-900 ring-1 ring-inset ring-brand-600/10 dark:bg-brand-500/10 dark:text-brand-200 dark:ring-brand-400/20">
               You have been invited to join <strong className="font-semibold">{validation.team_name}</strong> as{" "}
               <strong className="font-semibold">{validation.role}</strong>
-              {validation.subteam_name && (
+              {validation.department_name && (
                 <>
-                  , <strong className="font-semibold">{validation.subteam_role ?? "volunteer"}</strong> in{" "}
-                  <strong className="font-semibold">{validation.subteam_name}</strong>
+                  , <strong className="font-semibold">{validation.department_role ?? "volunteer"}</strong> in{" "}
+                  <strong className="font-semibold">{validation.department_name}</strong>
                 </>
               )}{" "}
               with the email <strong className="font-semibold">{validation.email}</strong>.

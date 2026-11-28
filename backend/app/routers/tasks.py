@@ -14,14 +14,14 @@ from app.services.activity import (
     log_activity,
 )
 from app.services.csvstore import now_iso, new_id
-from app.services.subteams import (
-    can_manage_subteam,
+from app.services.departments import (
+    can_manage_department,
     can_view_all,
     coordinator_of,
-    get_subteam,
+    get_department,
     has_full_access,
     members_for,
-    visible_subteam_ids,
+    visible_department_ids,
 )
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -37,29 +37,29 @@ async def _get_task(db: DbDep, user: CurrentUser, task_id: str) -> dict:
     return task
 
 
-async def _effective_subteam(db: DbDep, team_id: str, task: dict, projects: dict | None = None) -> str:
+async def _effective_department(db: DbDep, team_id: str, task: dict, projects: dict | None = None) -> str:
     if projects is None:
         projects = {p.get("project_id", ""): p for p in await db.query("projects", team_id)}
     project = projects.get(task.get("project_id", ""), {})
-    return project.get("subteam_id", "") or task.get("subteam_id", "")
+    return project.get("department_id", "") or task.get("department_id", "")
 
 
-def _can_edit_task(user: dict, task: dict, coordinators: set[str], subteam_id: str = "") -> bool:
+def _can_edit_task(user: dict, task: dict, coordinators: set[str], department_id: str = "") -> bool:
     if has_full_access(user):
         return True
-    if subteam_id and subteam_id in coordinators:
+    if department_id and department_id in coordinators:
         return True
     dept = task.get("department_id", "")
     return bool(dept) and dept in coordinators
 
 
 async def _require_task_visible(db: DbDep, user: dict, team_id: str, task: dict) -> None:
-    subteam_id = await _effective_subteam(db, team_id, task)
-    if not subteam_id:
+    department_id = await _effective_department(db, team_id, task)
+    if not department_id:
         # Legacy unscoped tasks keep their original team-wide visibility.
         return
-    allowed = await visible_subteam_ids(db, user, team_id)
-    if allowed is not None and subteam_id not in allowed:
+    allowed = await visible_department_ids(db, user, team_id)
+    if allowed is not None and department_id not in allowed:
         raise HTTPException(status_code=404, detail="Task not found")
 
 
@@ -78,11 +78,11 @@ async def _validate_refs(db: DbDep, team_id: str, payload: TaskCreateIn | TaskUp
             raise HTTPException(status_code=400, detail=f"{label} not found in your team")
 
 
-async def _validate_assignee(db: DbDep, team_id: str, user_id: str, subteam_id: str = "") -> None:
-    if subteam_id:
-        members = await members_for(db, team_id, subteam_id)
+async def _validate_assignee(db: DbDep, team_id: str, user_id: str, department_id: str = "") -> None:
+    if department_id:
+        members = await members_for(db, team_id, department_id)
         if not any(row.get("user_id") == user_id for row in members):
-            raise HTTPException(status_code=400, detail="Assignee must be a member of this subteam")
+            raise HTTPException(status_code=400, detail="Assignee must be a member of this department")
         return
     users = await db.query("users")
     if not any(u.get("user_id") == user_id and u.get("team_id") == team_id and u.get("status") == "active" for u in users):
@@ -100,20 +100,19 @@ async def list_tasks(
     status: str = "",
     priority: str = "",
     q: str = "",
-    subteam_id: str = "",
 ) -> list[dict]:
     team_id = require_team(user)
     projects = {p.get("project_id", ""): p for p in await db.query("projects", team_id)}
-    allowed = await visible_subteam_ids(db, user, team_id)
+    allowed = await visible_department_ids(db, user, team_id)
     tasks = []
     for task in await db.query("tasks", team_id):
-        effective = await _effective_subteam(db, team_id, task, projects)
+        effective = await _effective_department(db, team_id, task, projects)
         if effective:
             if allowed is not None and effective not in allowed:
                 continue
         if effective and allowed is not None and effective not in allowed:
             continue
-        if subteam_id and effective != subteam_id:
+        if department_id and effective != department_id:
             continue
         tasks.append(task)
     if project_id:
@@ -142,16 +141,16 @@ async def create_task(payload: TaskCreateIn, user: CurrentUser, db: DbDep) -> di
         (p for p in await db.query("projects", team_id) if p.get("project_id") == payload.project_id),
         None,
     ) if payload.project_id else None
-    project_subteam = project.get("subteam_id", "") if project else ""
-    effective = project_subteam or payload.subteam_id
+    project_department = project.get("department_id", "") if project else ""
+    effective = project_department or payload.department_id
     if effective:
-        await _validate_subteam(db, team_id, effective)
-        if not await can_manage_subteam(db, user, team_id, effective):
-            raise HTTPException(status_code=403, detail="Only this subteam's coordinator or an overseer can create tasks for it")
+        await _validate_department(db, team_id, effective)
+        if not await can_manage_department(db, user, team_id, effective):
+            raise HTTPException(status_code=403, detail="Only this department's coordinator or an overseer can create tasks for it")
     elif not has_full_access(user):
-        raise HTTPException(status_code=403, detail="Only subteam coordinators and overseers can add tasks")
-    if payload.subteam_id and project_subteam and payload.subteam_id != project_subteam:
-        raise HTTPException(status_code=400, detail="Task subteam must match the project's subteam")
+        raise HTTPException(status_code=403, detail="Only department coordinators and overseers can add tasks")
+    if payload.department_id and project_department and payload.department_id != project_department:
+        raise HTTPException(status_code=400, detail="Task department must match the project's department")
 
     if payload.assigned_to:
         await _validate_assignee(db, team_id, payload.assigned_to, effective)
@@ -171,7 +170,7 @@ async def create_task(payload: TaskCreateIn, user: CurrentUser, db: DbDep) -> di
         "version": "0",
         "created_at": now_iso(),
         "updated_at": now_iso(),
-        "subteam_id": effective,
+        "department_id": effective,
     }
     await db.insert("tasks", task, team_id)
     if task["project_id"]:
@@ -195,9 +194,9 @@ async def create_task(payload: TaskCreateIn, user: CurrentUser, db: DbDep) -> di
     return task
 
 
-async def _validate_subteam(db: DbDep, team_id: str, subteam_id: str) -> None:
-    if subteam_id and await get_subteam(db, team_id, subteam_id) is None:
-        raise HTTPException(status_code=400, detail="That subteam does not belong to your team")
+async def _validate_department(db: DbDep, team_id: str, department_id: str) -> None:
+    if department_id and await get_department(db, team_id, department_id) is None:
+        raise HTTPException(status_code=400, detail="That department does not belong to your team")
 
 
 def _name_of(users: list[dict], user_id: str) -> str:
@@ -254,8 +253,8 @@ async def list_task_status_requests(task_id: str, user: CurrentUser, db: DbDep) 
 async def _reviewer_can_change(db: DbDep, user: dict, team_id: str, task: dict) -> bool:
     if has_full_access(user):
         return True
-    subteam_id = await _effective_subteam(db, team_id, task)
-    if subteam_id and subteam_id in await coordinator_of(db, team_id, user["user_id"]):
+    department_id = await _effective_department(db, team_id, task)
+    if department_id and department_id in await coordinator_of(db, team_id, user["user_id"]):
         return True
     dept = task.get("department_id", "")
     if dept:
@@ -365,22 +364,22 @@ async def update_task(task_id: str, payload: TaskUpdateIn, user: CurrentUser, db
     task = await _get_task(db, user, task_id)
     await _require_task_visible(db, user, team_id, task)
     await _validate_refs(db, team_id, payload)
-    subteam_id = await _effective_subteam(db, team_id, task)
+    department_id = await _effective_department(db, team_id, task)
     if payload.assigned_to:
-        await _validate_assignee(db, team_id, payload.assigned_to, subteam_id)
+        await _validate_assignee(db, team_id, payload.assigned_to, department_id)
 
     sub_coordinators = await coordinator_of(db, team_id, user["user_id"])
     departments = await db.query("departments", team_id)
     coordinators = sub_coordinators | {
         d["department_id"] for d in departments if d.get("coordinator_id") == user["user_id"]
     }
-    if not _can_edit_task(user, task, coordinators, subteam_id):
+    if not _can_edit_task(user, task, coordinators, department_id):
         raise HTTPException(
             status_code=403,
-            detail="Only the subteam coordinator, department coordinator or overseers can edit this task",
+            detail="Only the department coordinator, department coordinator or overseers can edit this task",
         )
     if payload.assigned_to and payload.assigned_to != task.get("assigned_to", ""):
-        if not (has_full_access(user) or (subteam_id and subteam_id in sub_coordinators)):
+        if not (has_full_access(user) or (department_id and department_id in sub_coordinators)):
             raise HTTPException(status_code=403, detail="Only a coordinator or overseer can reassign this task")
 
     changes: list[str] = []
@@ -430,9 +429,9 @@ async def delete_task(task_id: str, user: CurrentUser, db: DbDep) -> dict:
     team_id = require_team(user)
     task = await _get_task(db, user, task_id)
     await _require_task_visible(db, user, team_id, task)
-    subteam_id = await _effective_subteam(db, team_id, task)
-    if not (has_full_access(user) or (subteam_id and subteam_id in await coordinator_of(db, team_id, user["user_id"])) or task.get("created_by") == user["user_id"]):
-        raise HTTPException(status_code=403, detail="Only the task creator, subteam coordinator or overseers can delete this task")
+    department_id = await _effective_department(db, team_id, task)
+    if not (has_full_access(user) or (department_id and department_id in await coordinator_of(db, team_id, user["user_id"])) or task.get("created_by") == user["user_id"]):
+        raise HTTPException(status_code=403, detail="Only the task creator, department coordinator or overseers can delete this task")
 
     def fn(rows: list[dict]) -> list[dict]:
         return [row for row in rows if row.get("task_id") != task_id]

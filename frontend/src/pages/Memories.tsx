@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Archive, History, RefreshCcw } from "lucide-react";
 import { api } from "../api/client";
-import type { Activity, ArchiveSummary, Subteam, TeamMembership } from "../api/types";
+import type { Activity, ArchiveSummary, Department, TeamMembership } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
@@ -35,10 +35,10 @@ export function Memories() {
   );
   const selected = memories?.find((item) => item.team_id === selectedId) ?? null;
 
-  // Archived subteam names are best-effort: the teams endpoint only lists a
-  // team's subteams when that team is current. IDs seen in the log fill the gaps.
-  const { data: subteams } = useResource<Subteam[]>(
-    () => (selectedId ? api<Subteam[]>(`/api/teams/${selectedId}/subteams`).catch(() => []) : Promise.resolve([])),
+  // Archived department names are best-effort: the teams endpoint only lists a
+  // team's departments when that team is current. IDs seen in the log fill the gaps.
+  const { data: departments } = useResource<Department[]>(
+    () => (selectedId ? api<Department[]>(`/api/teams/${selectedId}/departments`).catch(() => []) : Promise.resolve([])),
     [selectedId],
     0,
   );
@@ -55,10 +55,10 @@ export function Memories() {
     [selectedId],
     60000,
   );
-  const { data: subteamActivity } = useResource<{ items: Activity[]; total: number } | null>(
+  const { data: departmentActivity } = useResource<{ items: Activity[]; total: number } | null>(
     () =>
       selectedId && scope !== "main"
-        ? api(`/api/archive/${selectedId}/subteams/${encodeURIComponent(scope)}/activity?limit=${PAGE_SIZE}&offset=0`)
+        ? api(`/api/archive/${selectedId}/departments/${encodeURIComponent(scope)}/activity?limit=${PAGE_SIZE}&offset=0`)
         : Promise.resolve(null),
     [selectedId, scope],
     60000,
@@ -68,16 +68,16 @@ export function Memories() {
     setScope("main");
   }, [selectedId]);
 
-  const subteamOptions = useMemo(() => {
+  const departmentOptions = useMemo(() => {
     const found = new Map<string, string>();
-    (subteams ?? []).forEach((subteam) => found.set(subteam.subteam_id, subteam.name));
+    (departments ?? []).forEach((department) => found.set(department.department_id, department.name));
     (mainActivity?.items ?? []).forEach((entry) => {
-      if (entry.subteam_id && !found.has(entry.subteam_id)) found.set(entry.subteam_id, "Subteam activity");
+      if (entry.department_id && !found.has(entry.department_id)) found.set(entry.department_id, "Department activity");
     });
     return Array.from(found, ([id, name]) => ({ id, name }));
-  }, [subteams, mainActivity]);
+  }, [departments, mainActivity]);
 
-  const items = (scope === "main" ? mainActivity?.items : subteamActivity?.items) ?? [];
+  const items = (scope === "main" ? mainActivity?.items : departmentActivity?.items) ?? [];
 
   const openMemory = async () => {
     if (!selected) return;
@@ -143,7 +143,7 @@ export function Memories() {
             action={
               <Select value={scope} onChange={(e) => setScope(e.target.value)} className="w-full sm:w-56" aria-label="Archived activity scope">
                 <option value="main">Main team log</option>
-                {subteamOptions.map((option) => (
+                {departmentOptions.map((option) => (
                   <option key={option.id} value={option.id}>
                     {option.name}
                   </option>

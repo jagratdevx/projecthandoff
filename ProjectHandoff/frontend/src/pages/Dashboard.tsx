@@ -5,7 +5,6 @@ import {
   CalendarDays,
   CircleAlert,
   ClipboardList,
-  FolderKanban,
   ListTodo,
   Users,
 } from "lucide-react";
@@ -67,7 +66,6 @@ export function Dashboard() {
   const { stats } = data;
 
   const statCards = [
-    { label: "Active projects", value: stats.active_projects, icon: FolderKanban, to: "/projects" },
     { label: "My open tasks", value: stats.my_open_tasks, icon: ListTodo, to: "/tasks" },
     { label: "Pending handovers", value: stats.pending_handovers, icon: ArrowLeftRight, to: "/handovers" },
     { label: "Due in 14 days", value: stats.upcoming_deadlines, icon: ClipboardList, to: "/tasks" },
@@ -114,35 +112,6 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-6 lg:grid-cols-2">
-        {/* Projects */}
-        <Card>
-          <CardHeader
-            title="Active projects"
-            action={
-              <Link to="/projects" className="link-accent text-xs">
-                View all
-              </Link>
-            }
-          />
-          <div className="divide-y divide-stone-100 dark:divide-stone-800">
-            {data.projects.length === 0 && (
-              <p className="px-5 py-6 text-sm text-stone-500">No active projects. Create one from the Projects page.</p>
-            )}
-            {data.projects.map((project) => (
-              <Link key={project.project_id} to={`/projects/${project.project_id}`} className="block px-5 py-3.5 transition hover:bg-stone-50/80 dark:hover:bg-stone-800/50">
-                <div className="flex items-center justify-between gap-3">
-                  <p className="min-w-0 truncate text-sm font-medium text-stone-900 dark:text-stone-100">{project.name}</p>
-                  <Badge value={project.priority} className="shrink-0" />
-                </div>
-                <div className="mt-1.5 flex items-center justify-between gap-3">
-                  <ProgressBar completed={project.progress?.completed ?? 0} total={project.progress?.total ?? 0} className="max-w-[180px]" />
-                  <span className="text-xs text-stone-500">due {formatDate(project.deadline)}</span>
-                </div>
-              </Link>
-            ))}
-          </div>
-        </Card>
-
         {/* Handovers */}
         <Card>
           <CardHeader

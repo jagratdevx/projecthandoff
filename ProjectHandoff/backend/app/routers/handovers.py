@@ -3,7 +3,7 @@ from __future__ import annotations
 from fastapi import APIRouter, HTTPException
 
 from app.deps import CurrentUser, DbDep, require_team
-from app.services.subteams import coordinator_of, get_subteam, has_full_access, members_for
+from app.services.departments import coordinator_of, get_department, has_full_access, members_for
 from app.schemas.api import (
     HandoverClarifyIn,
     HandoverCreateIn,
@@ -18,12 +18,12 @@ from app.services.activity import (
     ACTION_HANDOVER_REQUESTED,
     ACTION_HANDOVER_RESPONDED,
     ACTION_TASK_ASSIGNED,
-    ACTION_SUBTEAM_HANDOVER_ACCEPTED,
-    ACTION_SUBTEAM_HANDOVER_CLARIFY,
-    ACTION_SUBTEAM_HANDOVER_REJECTED,
-    ACTION_SUBTEAM_HANDOVER_REQUESTED,
+    ACTION_DEPARTMENT_HANDOVER_ACCEPTED,
+    ACTION_DEPARTMENT_HANDOVER_CLARIFY,
+    ACTION_DEPARTMENT_HANDOVER_REJECTED,
+    ACTION_DEPARTMENT_HANDOVER_REQUESTED,
     log_activity,
-    log_subteam_activity,
+    log_department_activity,
 )
 from app.services.csvstore import now_iso, new_id
 
@@ -63,8 +63,8 @@ async def _user_name(db: DbDep, user_id: str) -> str:
 async def _can_approve(db: DbDep, user: CurrentUser, handover: dict, team_id: str) -> bool:
     if handover.get("proposed_owner_id") == user["user_id"] or has_full_access(user):
         return True
-    subteam_id = handover.get("subteam_id", "")
-    return bool(subteam_id) and subteam_id in await coordinator_of(db, team_id, user["user_id"])
+    department_id = handover.get("department_id", "")
+    return bool(department_id) and department_id in await coordinator_of(db, team_id, user["user_id"])
 
 
 async def _log_handover_event(
@@ -75,16 +75,16 @@ async def _log_handover_event(
     user_id: str,
     *,
     main_action: str,
-    subteam_action: str,
+    department_action: str,
     description: str,
-    subteam_name: str,
+    department_name: str,
 ) -> None:
-    subteam_id = handover.get("subteam_id", "")
-    if subteam_id:
-        await log_subteam_activity(
-            db, team_id=team_id, subteam_id=subteam_id,
-            action=subteam_action, description=description,
-            summary=f"“{subteam_name or 'Subteam'}”: {description.split(' ', 1)[-1]}",
+    department_id = handover.get("department_id", "")
+    if department_id:
+        await log_department_activity(
+            db, team_id=team_id, department_id=department_id,
+            action=department_action, description=description,
+            summary=f"“{department_name or 'Department'}”: {description.split(' ', 1)[-1]}",
             user_id=user_id, project_id=task.get("project_id", ""), task_id=task["task_id"],
         )
     else:
@@ -114,7 +114,7 @@ async def list_handovers(
         handovers = [h for h in handovers if h.get("task_id") == task_id]
     tasks = {t["task_id"]: t for t in await db.query("tasks", team_id)}
     users = {u["user_id"]: u for u in await db.query("users") if u.get("team_id") == team_id}
-    subteams = {s["subteam_id"]: s.get("name", "") for s in await db.query("subteams", team_id)}
+    departments = {s["department_id"]: s.get("name", "") for s in await db.query("departments", team_id)}
 
     enriched = []
     for h in handovers:
@@ -123,7 +123,7 @@ async def list_handovers(
         item["task_title"] = task.get("title", "") if task else "(deleted task)"
         item["previous_owner_name"] = users.get(h.get("previous_owner_id", ""), {}).get("name", "Unknown")
         item["proposed_owner_name"] = users.get(h.get("proposed_owner_id", ""), {}).get("name", "Unknown")
-        item["subteam_name"] = subteams.get(h.get("subteam_id", ""), "")
+        item["department_name"] = departments.get(h.get("department_id", ""), "")
         item["can_approve"] = await _can_approve(db, user, h, team_id)
         enriched.append(item)
     enriched.sort(key=lambda h: h.get("created_at", ""), reverse=True)
@@ -151,12 +151,12 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
     )
     if proposed is None:
         raise HTTPException(status_code=400, detail="Proposed owner must be an active member of your team")
-    scoped_id = payload.subteam_id or task.get("subteam_id", "")
+    scoped_id = payload.department_id or task.get("department_id", "")
     if scoped_id and not any(
         row.get("user_id") == payload.proposed_owner_id
         for row in await members_for(db, team_id, scoped_id)
     ):
-        raise HTTPException(status_code=400, detail="Proposed owner must be a member of this subteam")
+        raise HTTPException(status_code=400, detail="Proposed owner must be a member of this department")
     if payload.proposed_owner_id == task.get("assigned_to"):
         raise HTTPException(status_code=400, detail="The task is already assigned to this member")
 
@@ -167,10 +167,10 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
     ):
         raise HTTPException(status_code=409, detail="This task already has an open handover")
 
-    subteam_id = payload.subteam_id or task.get("subteam_id", "")
-    subteam = await get_subteam(db, team_id, subteam_id) if subteam_id else None
-    if subteam_id and subteam is None:
-        raise HTTPException(status_code=400, detail="That subteam does not belong to your team")
+    department_id = payload.department_id or task.get("department_id", "")
+    department = await get_department(db, team_id, department_id) if department_id else None
+    if department_id and department is None:
+        raise HTTPException(status_code=400, detail="That department does not belong to your team")
 
     handover = {
         "handover_id": new_id(),
@@ -187,7 +187,7 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
         "status": "pending",
         "created_at": now_iso(),
         "accepted_at": "",
-        "subteam_id": subteam_id,
+        "department_id": department_id,
     }
     await db.insert("handovers", handover, team_id)
     if payload.notes.strip():
@@ -196,12 +196,12 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
             f"Handover notes: {payload.notes.strip()}",
         )
     description = f"{user['name']} requested a handover of “{task['title']}” to {proposed['name']}"
-    if subteam:
-        await log_subteam_activity(
-            db, team_id=team_id, subteam_id=subteam_id,
-            action=ACTION_SUBTEAM_HANDOVER_REQUESTED,
+    if department:
+        await log_department_activity(
+            db, team_id=team_id, department_id=department_id,
+            action=ACTION_DEPARTMENT_HANDOVER_REQUESTED,
             description=description,
-            summary=f"“{subteam.get('name', 'Subteam')}”: handover of “{task['title']}” requested",
+            summary=f"“{department.get('name', 'Department')}”: handover of “{task['title']}” requested",
             user_id=user["user_id"], project_id=task.get("project_id", ""), task_id=task["task_id"],
         )
     else:
@@ -234,10 +234,10 @@ async def get_handover(handover_id: str, user: CurrentUser, db: DbDep) -> dict:
         else []
     )
     users = {u["user_id"]: u for u in await db.query("users") if u.get("team_id") == team_id}
-    subteam_id = handover.get("subteam_id", "")
-    subteam = await get_subteam(db, team_id, subteam_id) if subteam_id else None
+    department_id = handover.get("department_id", "")
+    department = await get_department(db, team_id, department_id) if department_id else None
     detail = dict(handover)
-    detail["subteam_name"] = subteam.get("name", "") if subteam else ""
+    detail["department_name"] = department.get("name", "") if department else ""
     detail["can_approve"] = await _can_approve(db, user, handover, team_id)
     return {
         "handover": detail,
@@ -253,7 +253,7 @@ async def accept_handover(handover_id: str, user: CurrentUser, db: DbDep) -> dic
     team_id = require_team(user)
     handover = await _get_handover(db, user, handover_id)
     if not await _can_approve(db, user, handover, team_id):
-        raise HTTPException(status_code=403, detail="Only the proposed owner, a team overseer or this subteam's coordinator can accept this handover")
+        raise HTTPException(status_code=403, detail="Only the proposed owner, a team overseer or this department's coordinator can accept this handover")
     if handover.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"This handover is {handover.get('status')} and cannot be accepted")
 
@@ -292,15 +292,15 @@ async def accept_handover(handover_id: str, user: CurrentUser, db: DbDep) -> dic
         db, team_id, task, user["user_id"],
         f"Accepted the handover from {previous_name} to {proposed_name}.",
     )
-    subteam_id = handover.get("subteam_id", "")
-    subteam = await get_subteam(db, team_id, subteam_id) if subteam_id else None
+    department_id = handover.get("department_id", "")
+    department = await get_department(db, team_id, department_id) if department_id else None
     accepted_description = f"{user['name']} accepted the handover of “{task['title']}” to {proposed_name}"
-    if subteam:
-        await log_subteam_activity(
-            db, team_id=team_id, subteam_id=subteam_id,
-            action=ACTION_SUBTEAM_HANDOVER_ACCEPTED,
+    if department:
+        await log_department_activity(
+            db, team_id=team_id, department_id=department_id,
+            action=ACTION_DEPARTMENT_HANDOVER_ACCEPTED,
             description=accepted_description,
-            summary=f"“{subteam.get('name', 'Subteam')}”: handover of “{task['title']}” approved",
+            summary=f"“{department.get('name', 'Department')}”: handover of “{task['title']}” approved",
             user_id=user["user_id"], project_id=task.get("project_id", ""), task_id=task["task_id"],
         )
     else:
@@ -324,7 +324,7 @@ async def reject_handover(handover_id: str, payload: HandoverRejectIn, user: Cur
     team_id = require_team(user)
     handover = await _get_handover(db, user, handover_id)
     if not await _can_approve(db, user, handover, team_id):
-        raise HTTPException(status_code=403, detail="Only the proposed owner, a team overseer or this subteam's coordinator can reject this handover")
+        raise HTTPException(status_code=403, detail="Only the proposed owner, a team overseer or this department's coordinator can reject this handover")
     if handover.get("status") not in ("pending", "clarification_requested"):
         raise HTTPException(status_code=409, detail=f"This handover is already {handover.get('status')}")
 
@@ -343,14 +343,14 @@ async def reject_handover(handover_id: str, payload: HandoverRejectIn, user: Cur
             db, team_id, task, user["user_id"],
             f"Rejected the handover. Reason: {payload.reason.strip()}",
         )
-        subteam_id = handover.get("subteam_id", "")
-        subteam = await get_subteam(db, team_id, subteam_id) if subteam_id else None
+        department_id = handover.get("department_id", "")
+        department = await get_department(db, team_id, department_id) if department_id else None
         await _log_handover_event(
             db, team_id, handover, task, user["user_id"],
             main_action=ACTION_HANDOVER_REJECTED,
-            subteam_action=ACTION_SUBTEAM_HANDOVER_REJECTED,
+            department_action=ACTION_DEPARTMENT_HANDOVER_REJECTED,
             description=f"{user['name']} rejected the handover of “{task['title']}”",
-            subteam_name=subteam.get("name", "") if subteam else "",
+            department_name=department.get("name", "") if department else "",
         )
     # Ownership intentionally NOT transferred on rejection.
     return {"ok": True}
@@ -361,7 +361,7 @@ async def request_clarification(handover_id: str, payload: HandoverClarifyIn, us
     team_id = require_team(user)
     handover = await _get_handover(db, user, handover_id)
     if not await _can_approve(db, user, handover, team_id):
-        raise HTTPException(status_code=403, detail="Only the proposed owner, a team overseer or this subteam's coordinator can request clarification")
+        raise HTTPException(status_code=403, detail="Only the proposed owner, a team overseer or this department's coordinator can request clarification")
     if handover.get("status") != "pending":
         raise HTTPException(status_code=409, detail=f"This handover is already {handover.get('status')}")
 
@@ -380,14 +380,14 @@ async def request_clarification(handover_id: str, payload: HandoverClarifyIn, us
             db, team_id, task, user["user_id"],
             f"Clarification requested: {payload.question.strip()}",
         )
-        subteam_id = handover.get("subteam_id", "")
-        subteam = await get_subteam(db, team_id, subteam_id) if subteam_id else None
+        department_id = handover.get("department_id", "")
+        department = await get_department(db, team_id, department_id) if department_id else None
         await _log_handover_event(
             db, team_id, handover, task, user["user_id"],
             main_action=ACTION_HANDOVER_CLARIFY,
-            subteam_action=ACTION_SUBTEAM_HANDOVER_CLARIFY,
+            department_action=ACTION_DEPARTMENT_HANDOVER_CLARIFY,
             description=f"{user['name']} asked for clarification on the handover of “{task['title']}”",
-            subteam_name=subteam.get("name", "") if subteam else "",
+            department_name=department.get("name", "") if department else "",
         )
     return {"ok": True}
 

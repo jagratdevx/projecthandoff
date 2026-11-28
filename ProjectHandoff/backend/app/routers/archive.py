@@ -26,13 +26,13 @@ async def _activity(
     db: DbDep,
     team_id: str,
     source: str,
-    subteam_id: str,
+    department_id: str,
     limit: int,
     offset: int,
 ) -> dict:
     rows = [
         row for row in await db.query("activity_log", team_id)
-        if row.get("source") == source and (not subteam_id or row.get("subteam_id") == subteam_id)
+        if row.get("source") == source and (not department_id or row.get("department_id") == department_id)
     ]
     rows.sort(key=lambda row: row.get("timestamp", ""), reverse=True)
     users = {u["user_id"]: u for u in await db.query("users")}
@@ -56,24 +56,24 @@ async def archived_activity(
     return await _activity(db, team_id, "main", "", limit, offset)
 
 
-@router.get("/{team_id}/subteams/{subteam_id}/activity")
-async def archived_subteam_activity(
+@router.get("/{team_id}/departments/{department_id}/activity")
+async def archived_department_activity(
     team_id: str,
-    subteam_id: str,
+    department_id: str,
     user: CurrentUser,
     db: DbDep,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
 ) -> dict:
     await _check_access(db, user, team_id)
-    return await _activity(db, team_id, "subteam", subteam_id, limit, offset)
+    return await _activity(db, team_id, "department", department_id, limit, offset)
 
 
 @router.get("/{team_id}/summary")
 async def archived_summary(team_id: str, user: CurrentUser, db: DbDep) -> dict:
     team = await _check_access(db, user, team_id)
     counts = {}
-    for table in ("projects", "tasks", "handovers", "events", "subteams", "activity_log"):
+    for table in ("projects", "tasks", "handovers", "events", "departments", "activity_log"):
         counts[table] = len(await db.query(table, team_id))
     return {
         "team": {

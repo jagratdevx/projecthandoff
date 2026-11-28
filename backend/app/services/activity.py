@@ -25,8 +25,7 @@ ACTION_EVENT_CREATED = "event.created"
 ACTION_EVENT_UPDATED = "event.updated"
 ACTION_DEPARTMENT_CREATED = "department.created"
 ACTION_DEPARTMENT_UPDATED = "department.updated"
-ACTION_SUBTEAM_CREATED = "subteam.created"
-ACTION_SUBTEAM_DELETED = "subteam.deleted"
+ACTION_DEPARTMENT_DELETED = "department.deleted"
 ACTION_MEMBER_ADDED = "department.member_added"
 ACTION_MEMBER_REMOVED = "department.member_removed"
 ACTION_FILE_UPLOADED = "file.uploaded"
@@ -40,18 +39,18 @@ ACTION_ROLE_CHANGED = "team.role_changed"
 ACTION_INVITE_CREATED = "team.invite_created"
 ACTION_INVITE_REVOKED = "team.invite_revoked"
 ACTION_DRIVE_FOLDER_CONNECTED = "team.drive_folder_connected"
-ACTION_SUBTEAM_MEMBER_ADDED = "subteam.member_added"
-ACTION_SUBTEAM_MEMBER_REMOVED = "subteam.member_removed"
-ACTION_SUBTEAM_ROLE_CHANGED = "subteam.role_changed"
-ACTION_SUBTEAM_INVITE_CREATED = "subteam.invite_created"
-ACTION_SUBTEAM_MEMBER_JOINED = "subteam.member_joined"
-ACTION_SUBTEAM_PROJECT_CREATED = "subteam.project_created"
-ACTION_SUBTEAM_PROJECT_UPDATED = "subteam.project_updated"
-ACTION_SUBTEAM_PROJECT_ARCHIVED = "subteam.project_archived"
-ACTION_SUBTEAM_HANDOVER_REQUESTED = "subteam.handover_requested"
-ACTION_SUBTEAM_HANDOVER_ACCEPTED = "subteam.handover_accepted"
-ACTION_SUBTEAM_HANDOVER_REJECTED = "subteam.handover_rejected"
-ACTION_SUBTEAM_HANDOVER_CLARIFY = "subteam.handover_clarification_requested"
+ACTION_DEPARTMENT_MEMBER_ADDED = "department.member_added"
+ACTION_DEPARTMENT_MEMBER_REMOVED = "department.member_removed"
+ACTION_DEPARTMENT_ROLE_CHANGED = "department.role_changed"
+ACTION_DEPARTMENT_INVITE_CREATED = "department.invite_created"
+ACTION_DEPARTMENT_MEMBER_JOINED = "department.member_joined"
+ACTION_DEPARTMENT_PROJECT_CREATED = "department.project_created"
+ACTION_DEPARTMENT_PROJECT_UPDATED = "department.project_updated"
+ACTION_DEPARTMENT_PROJECT_ARCHIVED = "department.project_archived"
+ACTION_DEPARTMENT_HANDOVER_REQUESTED = "department.handover_requested"
+ACTION_DEPARTMENT_HANDOVER_ACCEPTED = "department.handover_accepted"
+ACTION_DEPARTMENT_HANDOVER_REJECTED = "department.handover_rejected"
+ACTION_DEPARTMENT_HANDOVER_CLARIFY = "department.handover_clarification_requested"
 
 
 async def log_activity(
@@ -87,16 +86,16 @@ async def log_activity(
     if team_id:
         await db.insert(
             "activity_log",
-            {**entry, "subteam_id": "", "source": "main"},
+            {**entry, "department_id": "", "source": "main"},
             team_id,
             allow_archived=allow_archived,
         )
 
-async def log_subteam_activity(
+async def log_department_activity(
     db: CsvStore,
     *,
     team_id: str,
-    subteam_id: str,
+    department_id: str,
     action: str,
     description: str,
     summary: str,
@@ -105,13 +104,13 @@ async def log_subteam_activity(
     task_id: str = "",
     rollup: bool = True,
 ) -> None:
-    """Append a detailed subteam entry and a brief main-feed roll-up."""
+    """Append a detailed department entry and a brief main-feed roll-up."""
     if await db.is_archived(team_id):
         return
     entry = {
         "activity_id": new_id(),
         "team_id": team_id,
-        "subteam_id": subteam_id,
+        "department_id": department_id,
         "project_id": project_id,
         "task_id": task_id,
         "user_id": user_id,
@@ -124,18 +123,18 @@ async def log_subteam_activity(
         rows.append(entry)
         return rows[-ACTIVITY_ROW_LIMIT:]
 
-    await db.mutate("subteam_activity", fn, team_id)
-    await db.insert("activity_log", {**entry, "source": "subteam"}, team_id)
+    await db.mutate("department_activity", fn, team_id)
+    await db.insert("activity_log", {**entry, "source": "department"}, team_id)
     if rollup:
         try:
             await log_activity(
                 db,
                 team_id=team_id,
-                action=f"subteam.{action.split('.', 1)[-1]}",
+                action=f"department.{action.split('.', 1)[-1]}",
                 description=summary,
                 user_id=user_id,
                 project_id=project_id,
                 task_id=task_id,
             )
         except Exception as exc:  # noqa: BLE001 — roll-up must not fail the action
-            logger.warning("Could not write subteam activity roll-up: %s", exc)
+            logger.warning("Could not write department activity roll-up: %s", exc)

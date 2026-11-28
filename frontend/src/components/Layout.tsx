@@ -4,7 +4,6 @@ import {
   Archive,
   ArrowLeftRight,
   CalendarDays,
-  FolderKanban,
   History,
   LayoutDashboard,
   ListChecks,
@@ -26,7 +25,6 @@ import { SyncIndicator } from "./SyncIndicator";
 
 const NAV_ITEMS = [
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/projects", label: "Projects", icon: FolderKanban },
   { to: "/tasks", label: "Tasks", icon: ListChecks },
   { to: "/handovers", label: "Handovers", icon: ArrowLeftRight, badge: true },
   { to: "/events", label: "Events", icon: CalendarDays },
@@ -37,7 +35,7 @@ const NAV_ITEMS = [
 ];
 
 export function Layout() {
-  const { user, team, subteams, teams, switchTeam, logout } = useAuth();
+  const { user, team, departments, teams, switchTeam, logout } = useAuth();
   const toast = useToast();
   const { theme, toggle } = useTheme();
   const navigate = useNavigate();
@@ -158,20 +156,20 @@ export function Layout() {
           <div className="min-w-0 flex-1">
             <p className="truncate text-sm font-medium text-stone-900 dark:text-stone-100">{user?.name}</p>
             <p className="truncate text-xs text-stone-500 dark:text-stone-400">{user?.email}</p>
-            {subteams.length > 0 && (
+            {departments.length > 0 && (
               <div className="mt-1 flex flex-wrap gap-1">
-                {subteams.slice(0, 3).map((subteam) => (
+                {departments.slice(0, 3).map((department) => (
                   <span
-                    key={subteam.subteam_id}
+                    key={department.department_id}
                     className="max-w-full truncate rounded-full bg-stone-200/70 px-1.5 py-0.5 text-[10px] font-medium text-stone-600 ring-1 ring-inset ring-stone-300/70 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-700"
-                    title={`${subteam.name} · ${subteam.role}`}
+                    title={`${department.name} · ${department.role}`}
                   >
-                    {subteam.name} · {subteam.role}
+                    {department.name} · {department.role}
                   </span>
                 ))}
-                {subteams.length > 3 && (
+                {departments.length > 3 && (
                   <span className="rounded-full bg-stone-200/70 px-1.5 py-0.5 text-[10px] text-stone-600 dark:bg-stone-800 dark:text-stone-300">
-                    +{subteams.length - 3}
+                    +{departments.length - 3}
                   </span>
                 )}
               </div>

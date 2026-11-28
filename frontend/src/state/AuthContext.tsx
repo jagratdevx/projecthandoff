@@ -6,7 +6,7 @@ import type { Team, TeamMembership, User } from "../api/types";
 interface AuthState {
   user: User | null;
   team: Team | null;
-  subteams: NonNullable<User["subteams"]>;
+  departments: NonNullable<User["departments"]>;
   teams: TeamMembership[];
   canCreateTeam: boolean;
   loading: boolean;
@@ -23,7 +23,7 @@ const AuthContext = createContext<AuthState | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [team, setTeam] = useState<Team | null>(null);
-  const [subteams, setSubteams] = useState<NonNullable<User["subteams"]>>([]);
+  const [departments, setDepartments] = useState<NonNullable<User["departments"]>>([]);
   const [teams, setTeams] = useState<TeamMembership[]>([]);
   const [canCreateTeam, setCanCreateTeam] = useState(false);
   const [loading, setLoading] = useState<boolean>(!!getToken());
@@ -32,7 +32,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!getToken()) {
       setUser(null);
       setTeam(null);
-      setSubteams([]);
+      setDepartments([]);
       setTeams([]);
       setCanCreateTeam(false);
       return;
@@ -41,13 +41,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = await fetchMe();
       setUser(data.user);
       setTeam(data.team);
-      setSubteams(data.subteams ?? []);
+      setDepartments(data.departments ?? []);
       setTeams(data.teams ?? []);
       setCanCreateTeam(!!data.can_create_team);
     } catch {
       setUser(null);
       setTeam(null);
-      setSubteams([]);
+      setDepartments([]);
       setTeams([]);
       setCanCreateTeam(false);
     } finally {
@@ -91,7 +91,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearToken();
     setUser(null);
     setTeam(null);
-    setSubteams([]);
+    setDepartments([]);
     setTeams([]);
     setCanCreateTeam(false);
   }, []);
@@ -116,7 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       team,
-      subteams,
+      departments,
       teams,
       canCreateTeam,
       loading,
@@ -127,7 +127,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       switchTeam,
       completeTeam,
     }),
-    [user, team, subteams, teams, canCreateTeam, loading, login, register, logout, refresh, switchTeam, completeTeam],
+    [user, team, departments, teams, canCreateTeam, loading, login, register, logout, refresh, switchTeam, completeTeam],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

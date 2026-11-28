@@ -29,7 +29,7 @@ export function Handovers() {
   const scopes = useMemo(() => {
     const found = new Map<string, string>();
     (data ?? []).forEach((h) => {
-      if (h.subteam_id) found.set(h.subteam_id, h.subteam_name || "Subteam");
+      if (h.department_id) found.set(h.department_id, h.department_name || "Department");
     });
     return Array.from(found, ([id, name]) => ({ id, name }));
   }, [data]);
@@ -37,9 +37,9 @@ export function Handovers() {
   const filtered = useMemo(() => {
     let list = data ?? [];
     if (scope === "main") {
-      list = list.filter((h) => !h.subteam_id);
+      list = list.filter((h) => !h.department_id);
     } else if (scope !== "all") {
-      list = list.filter((h) => h.subteam_id === scope);
+      list = list.filter((h) => h.department_id === scope);
     }
     if (query.trim()) {
       const needle = query.toLowerCase();
@@ -88,7 +88,7 @@ export function Handovers() {
             value={scope}
             onChange={(e) => setScope(e.target.value)}
             className="w-full sm:w-44"
-            aria-label="Filter by subteam"
+            aria-label="Filter by department"
           >
             <option value="all">All scopes</option>
             <option value="main">Main team</option>
@@ -135,7 +135,7 @@ export function Handovers() {
                 <div className="flex min-w-0 items-center gap-2 text-sm">
                   <span className="truncate font-medium text-stone-900 dark:text-stone-100">{handover.task_title || "Task handover"}</span>
                   <Badge value={handover.status} className="shrink-0" />
-                  {handover.subteam_name && <Badge value={handover.subteam_name} className="shrink-0" />}
+                  {handover.department_name && <Badge value={handover.department_name} className="shrink-0" />}
                 </div>
                 <span className="text-xs text-stone-400">sent {timeAgo(handover.created_at)}</span>
               </div>

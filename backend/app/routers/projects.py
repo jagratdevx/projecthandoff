@@ -8,20 +8,20 @@ from app.services.activity import (
     ACTION_PROJECT_ARCHIVED,
     ACTION_PROJECT_CREATED,
     ACTION_PROJECT_UPDATED,
-    ACTION_SUBTEAM_PROJECT_ARCHIVED,
-    ACTION_SUBTEAM_PROJECT_CREATED,
-    ACTION_SUBTEAM_PROJECT_UPDATED,
+    ACTION_DEPARTMENT_PROJECT_ARCHIVED,
+    ACTION_DEPARTMENT_PROJECT_CREATED,
+    ACTION_DEPARTMENT_PROJECT_UPDATED,
     log_activity,
-    log_subteam_activity,
+    log_department_activity,
 )
 from app.services.csvstore import now_iso, new_id
-from app.services.subteams import (
+from app.services.departments import (
     assignable_members,
-    can_manage_subteam,
+    can_manage_department,
     can_view_all,
-    get_subteam,
+    get_department,
     has_full_access,
-    visible_subteam_ids,
+    visible_department_ids,
 )
 
 router = APIRouter(prefix="/api/projects", tags=["projects"])
@@ -38,12 +38,12 @@ async def _get_project(db: DbDep, user: CurrentUser, project_id: str) -> dict:
 
 
 async def _visible(db: DbDep, user: dict, team_id: str, project: dict) -> bool:
-    subteam_id = project.get("subteam_id", "")
-    if not subteam_id:
+    department_id = project.get("department_id", "")
+    if not department_id:
         # Legacy unscoped projects keep their original team-wide visibility.
         return True
-    allowed = await visible_subteam_ids(db, user, team_id)
-    return allowed is None or subteam_id in allowed
+    allowed = await visible_department_ids(db, user, team_id)
+    return allowed is None or department_id in allowed
 
 
 async def _require_visible(db: DbDep, user: dict, team_id: str, project: dict) -> None:
@@ -58,10 +58,10 @@ def _can_manage(user: dict, project: dict) -> bool:
 async def _can_manage_scoped(db: DbDep, user: dict, team_id: str, project: dict) -> bool:
     if has_full_access(user):
         return True
-    subteam_id = project.get("subteam_id", "")
-    if subteam_id and await can_manage_subteam(db, user, team_id, subteam_id):
+    department_id = project.get("department_id", "")
+    if department_id and await can_manage_department(db, user, team_id, department_id):
         return True
-    return not subteam_id and project.get("owner_id") == user["user_id"]
+    return not department_id and project.get("owner_id") == user["user_id"]
 
 
 async def _validate_owner(db: DbDep, team_id: str, owner_id: str) -> None:
@@ -71,9 +71,9 @@ async def _validate_owner(db: DbDep, team_id: str, owner_id: str) -> None:
         raise HTTPException(status_code=400, detail="Project owner must be a member of your team")
 
 
-async def _validate_subteam(db: DbDep, team_id: str, subteam_id: str) -> None:
-    if subteam_id and await get_subteam(db, team_id, subteam_id) is None:
-        raise HTTPException(status_code=400, detail="That subteam does not belong to your team")
+async def _validate_department(db: DbDep, team_id: str, department_id: str) -> None:
+    if department_id and await get_department(db, team_id, department_id) is None:
+        raise HTTPException(status_code=400, detail="That department does not belong to your team")
 
 
 async def _log_project_event(
@@ -83,16 +83,16 @@ async def _log_project_event(
     project: dict,
     *,
     main_action: str,
-    subteam_action: str,
+    department_action: str,
     description: str,
 ) -> None:
-    subteam_id = project.get("subteam_id", "")
-    if subteam_id:
-        subteam = await get_subteam(db, team_id, subteam_id)
-        await log_subteam_activity(
-            db, team_id=team_id, subteam_id=subteam_id,
-            action=subteam_action, description=description,
-            summary=f"“{subteam.get('name', 'Subteam') if subteam else 'Subteam'}”: {description.split(' ', 1)[-1]}",
+    department_id = project.get("department_id", "")
+    if department_id:
+        department = await get_department(db, team_id, department_id)
+        await log_department_activity(
+            db, team_id=team_id, department_id=department_id,
+            action=department_action, description=description,
+            summary=f"“{department.get('name', 'Department') if department else 'Department'}”: {description.split(' ', 1)[-1]}",
             user_id=user["user_id"], project_id=project.get("project_id", ""),
         )
     else:
@@ -108,20 +108,20 @@ async def list_projects(
     db: DbDep,
     status: str = "",
     q: str = "",
-    subteam_id: str = "",
+    department_id: str = "",
 ) -> list[dict]:
     team_id = require_team(user)
-    requested = "" if subteam_id == UNASSIGNED else subteam_id
+    requested = "" if department_id == UNASSIGNED else department_id
     if requested:
-        await _validate_subteam(db, team_id, requested)
-        allowed = await visible_subteam_ids(db, user, team_id)
+        await _validate_department(db, team_id, requested)
+        allowed = await visible_department_ids(db, user, team_id)
         if allowed is not None and requested not in allowed:
-            raise HTTPException(status_code=403, detail="You cannot view that subteam's projects")
+            raise HTTPException(status_code=403, detail="You cannot view that department's projects")
 
     projects = await db.query("projects", team_id)
     projects = [p for p in projects if await _visible(db, user, team_id, p)]
-    if requested or subteam_id == UNASSIGNED:
-        projects = [p for p in projects if p.get("subteam_id", "") == requested]
+    if requested or department_id == UNASSIGNED:
+        projects = [p for p in projects if p.get("department_id", "") == requested]
     if status:
         projects = [p for p in projects if p.get("status") == status]
     if q:
@@ -134,11 +134,11 @@ async def list_projects(
 async def create_project(payload: ProjectCreateIn, user: CurrentUser, db: DbDep) -> dict:
     require_full_access(user)
     team_id = require_team(user)
-    await _validate_subteam(db, team_id, payload.subteam_id)
-    if not payload.subteam_id and await db.query("subteams", team_id):
-        raise HTTPException(status_code=422, detail="Choose a subteam for this project")
-    if payload.subteam_id and not payload.requirements.strip():
-        raise HTTPException(status_code=422, detail="Requirements are required for a subteam project")
+    await _validate_department(db, team_id, payload.department_id)
+    if not payload.department_id and await db.query("departments", team_id):
+        raise HTTPException(status_code=422, detail="Choose a department for this project")
+    if payload.department_id and not payload.requirements.strip():
+        raise HTTPException(status_code=422, detail="Requirements are required for a department project")
     owner_id = payload.owner_id or user["user_id"]
     await _validate_owner(db, team_id, owner_id)
 
@@ -153,14 +153,14 @@ async def create_project(payload: ProjectCreateIn, user: CurrentUser, db: DbDep)
         "priority": payload.priority,
         "created_at": now_iso(),
         "updated_at": now_iso(),
-        "subteam_id": payload.subteam_id,
+        "department_id": payload.department_id,
         "requirements": payload.requirements.strip(),
     }
     await db.insert("projects", project, team_id)
     await _log_project_event(
         db, user, team_id, project,
         main_action=ACTION_PROJECT_CREATED,
-        subteam_action=ACTION_SUBTEAM_PROJECT_CREATED,
+        department_action=ACTION_DEPARTMENT_PROJECT_CREATED,
         description=f"{user['name']} created project “{project['name']}”",
     )
     return project
@@ -177,9 +177,9 @@ async def get_project(project_id: str, user: CurrentUser, db: DbDep) -> dict:
     activity.sort(key=lambda a: a.get("timestamp", ""), reverse=True)
     users = {u["user_id"]: u for u in await db.query("users") if u.get("team_id") == team_id}
     members = list(users.values())
-    subteam_id = project.get("subteam_id", "")
-    if subteam_id:
-        members = await assignable_members(db, team_id, subteam_id)
+    department_id = project.get("department_id", "")
+    if department_id:
+        members = await assignable_members(db, team_id, department_id)
     return {
         "project": project,
         "tasks": tasks,
@@ -196,12 +196,12 @@ async def update_project(project_id: str, payload: ProjectUpdateIn, user: Curren
     project = await _get_project(db, user, project_id)
     await _require_visible(db, user, team_id, project)
     if not await _can_manage_scoped(db, user, team_id, project):
-        raise HTTPException(status_code=403, detail="Only a project owner, subteam coordinator or overseer can edit this project")
-    restricted = {"subteam_id", "requirements"}
+        raise HTTPException(status_code=403, detail="Only a project owner, department coordinator or overseer can edit this project")
+    restricted = {"department_id", "requirements"}
     if any(getattr(payload, field, None) is not None for field in restricted) and not has_full_access(user):
-        raise HTTPException(status_code=403, detail="Only overseers can change a project's subteam or requirements")
-    if payload.subteam_id:
-        await _validate_subteam(db, team_id, payload.subteam_id)
+        raise HTTPException(status_code=403, detail="Only overseers can change a project's department or requirements")
+    if payload.department_id:
+        await _validate_department(db, team_id, payload.department_id)
     if payload.owner_id:
         await _validate_owner(db, team_id, payload.owner_id)
 
@@ -224,7 +224,7 @@ async def update_project(project_id: str, payload: ProjectUpdateIn, user: Curren
         await _log_project_event(
             db, user, team_id, updated,
             main_action=ACTION_PROJECT_UPDATED,
-            subteam_action=ACTION_SUBTEAM_PROJECT_UPDATED,
+            department_action=ACTION_DEPARTMENT_PROJECT_UPDATED,
             description=f"{user['name']} updated project fields: {', '.join(changes)}",
         )
     return updated
@@ -237,7 +237,7 @@ async def archive_project(project_id: str, user: CurrentUser, db: DbDep) -> dict
     project = await _get_project(db, user, project_id)
     await _require_visible(db, user, team_id, project)
     if not await _can_manage_scoped(db, user, team_id, project):
-        raise HTTPException(status_code=403, detail="Only the project owner, subteam coordinator or overseers can archive this project")
+        raise HTTPException(status_code=403, detail="Only the project owner, department coordinator or overseers can archive this project")
 
     def fn(rows: list[dict]) -> list[dict]:
         for row in rows:
@@ -251,7 +251,7 @@ async def archive_project(project_id: str, user: CurrentUser, db: DbDep) -> dict
     await _log_project_event(
         db, user, team_id, project,
         main_action=ACTION_PROJECT_ARCHIVED,
-        subteam_action=ACTION_SUBTEAM_PROJECT_ARCHIVED,
+        department_action=ACTION_DEPARTMENT_PROJECT_ARCHIVED,
         description=f"{user['name']} archived project “{project['name']}”",
     )
     return {"ok": True}

@@ -9,7 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.config import Settings
 from app.security import verify_token
 from app.services.csvstore import CsvStore
-from app.services.subteams import has_full_access
+from app.services.departments import has_full_access
 
 _bearer = HTTPBearer(auto_error=False)
 

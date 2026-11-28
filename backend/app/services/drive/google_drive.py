@@ -510,7 +510,7 @@ class GoogleDriveBackend(DriveBackend):
             first, second = parts[0], parts[1]
             if first == "TeamData" and not second.endswith(".csv") and second != "global":
                 team_id = second
-            elif first in ("Projects", "Events", "Backups", "Subteams", "Resources") and second != "global":
+            elif first in ("Projects", "Events", "Backups", "Departments", "Resources") and second != "global":
                 team_id = second
 
         if not team_id:
@@ -540,7 +540,7 @@ class GoogleDriveBackend(DriveBackend):
             Projects/{tid}/{pid}/files/…    -> <anchor>/Projects/{pid}/files/…
             Events/{tid}/{eid}/files/…      -> <anchor>/Events/{eid}/files/…
             Backups/{tid}/{table}/…         -> <anchor>/Backups/{table}/…
-            Subteams/{tid}/{name}/…         -> <anchor>/Subteams/{name}/…
+            Departments/{tid}/{name}/…         -> <anchor>/Departments/{name}/…
             Resources/{tid}/…               -> <anchor>/Resources/…
         """
         parts = [p for p in path.split("/") if p]
@@ -550,8 +550,8 @@ class GoogleDriveBackend(DriveBackend):
             return anchor + "/" + ("/".join(["Files"] + rest[1:] if rest and rest[0] == "files" else ["AppData"] + rest))
         if parts[0] == "Backups":
             return anchor + "/" + "/".join(["Backups"] + rest)
-        if parts[0] == "Subteams":
-            return anchor + "/" + "/".join(["Subteams"] + rest)
+        if parts[0] == "Departments":
+            return anchor + "/" + "/".join(["Departments"] + rest)
         if parts[0] == "Resources":
             return anchor + "/" + "/".join(["Resources"] + rest)
         return anchor + "/" + "/".join([parts[0]] + rest)  # Projects / Events — drop the team_id level

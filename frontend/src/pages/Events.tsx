@@ -5,10 +5,12 @@ import { api } from "../api/client";
 import type { Event } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useToast } from "../state/ToastContext";
-import { Badge, Button, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, SkeletonList, Textarea } from "../components/ui";
+import { Badge, Button, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, SkeletonList, Tabs, Textarea } from "../components/ui";
+import { DepartmentsPanel } from "../components/DepartmentsPanel";
 import { formatDate } from "../lib/format";
 
 const EMPTY_FORM = { name: "", description: "", start_date: "", end_date: "", status: "Planning" };
+type EventsTab = "events" | "departments";
 
 export function Events() {
   const toast = useToast();
@@ -17,6 +19,7 @@ export function Events() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+  const [tab, setTab] = useState<EventsTab>("events");
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -47,39 +50,56 @@ export function Events() {
         }
       />
 
-      {loading && !data ? (
-        <SkeletonList rows={3} />
-      ) : error ? (
-        <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      ) : (data ?? []).length === 0 ? (
-        <EmptyState
-          icon={<CalendarDays className="h-10 w-10" aria-hidden />}
-          title="No events planned yet"
-          description="Create your first event — a science fair, sports day, or competition — and organize it into departments."
-          action={
-            <Button onClick={() => setCreateOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden /> New event
-            </Button>
-          }
+      <div className="mb-4">
+        <Tabs<EventsTab>
+          tabs={[
+            { id: "events", label: "Events" },
+            { id: "departments", label: "Departments" },
+          ]}
+          value={tab}
+          onChange={setTab}
         />
-      ) : (
-        <div className="grid gap-4 sm:grid-cols-2">
-          {(data ?? []).map((event) => (
-            <Link key={event.event_id} to={`/events/${event.event_id}`} className="card-base block p-5 transition hover:border-brand-300 dark:hover:border-brand-700">
-              <div className="flex items-start justify-between gap-3">
-                <p className="font-medium text-stone-900 dark:text-stone-50">{event.name}</p>
-                <Badge value={event.status} />
-              </div>
-              <p className="mt-0.5 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">{event.description || "No description"}</p>
-              <p className="mt-2 text-xs text-stone-500">
-                {event.start_date ? formatDate(event.start_date) : "TBD"}
-                {event.end_date ? ` → ${formatDate(event.end_date)}` : ""}
-              </p>
-              <ProgressBar completed={event.progress?.completed ?? 0} total={event.progress?.total ?? 0} className="mt-3" />
-            </Link>
-          ))}
-        </div>
+      </div>
+
+      {tab === "events" && (
+        <>
+          {loading && !data ? (
+            <SkeletonList rows={3} />
+          ) : error ? (
+            <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+          ) : (data ?? []).length === 0 ? (
+            <EmptyState
+              icon={<CalendarDays className="h-10 w-10" aria-hidden />}
+              title="No events planned yet"
+              description="Create your first event — a science fair, sports day, or competition — and organize it into departments."
+              action={
+                <Button onClick={() => setCreateOpen(true)}>
+                  <Plus className="h-4 w-4" aria-hidden /> New event
+                </Button>
+              }
+            />
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2">
+              {(data ?? []).map((event) => (
+                <Link key={event.event_id} to={`/events/${event.event_id}`} className="card-base block p-5 transition hover:border-brand-300 dark:hover:border-brand-700">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="font-medium text-stone-900 dark:text-stone-50">{event.name}</p>
+                    <Badge value={event.status} />
+                  </div>
+                  <p className="mt-0.5 line-clamp-2 text-sm text-stone-500 dark:text-stone-400">{event.description || "No description"}</p>
+                  <p className="mt-2 text-xs text-stone-500">
+                    {event.start_date ? formatDate(event.start_date) : "TBD"}
+                    {event.end_date ? ` → ${formatDate(event.end_date)}` : ""}
+                  </p>
+                  <ProgressBar completed={event.progress?.completed ?? 0} total={event.progress?.total ?? 0} className="mt-3" />
+                </Link>
+              ))}
+            </div>
+          )}
+        </>
       )}
+
+      {tab === "departments" && <DepartmentsPanel />}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create event">
         <form onSubmit={create} className="space-y-4">

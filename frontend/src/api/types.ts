@@ -210,6 +210,29 @@ export interface Activity {
   source?: string;
 }
 
+/** One auto-update run recorded by the host's deployment ledger. */
+export interface Deployment {
+  id?: string;
+  timestamp: string;
+  sha: string;
+  short_sha?: string;
+  message?: string;
+  author?: string;
+  status: "success" | "failed" | "rollback";
+  duration_seconds?: number;
+  trigger?: "auto" | "manual";
+  detail?: string;
+  url?: string;
+}
+
+export interface DeploymentsResponse {
+  items: Deployment[];
+  total: number;
+  current_sha: string | null;
+  repo_url: string;
+  configured: boolean;
+}
+
 export interface Attachment {
   attachment_id: string;
   task_id: string;

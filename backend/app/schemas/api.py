@@ -4,7 +4,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .common import EventStatus, Priority, ProjectStatus, SubteamRole, TaskStatus, Role
+from .common import EventStatus, Priority, ProjectStatus, DepartmentRole, TaskStatus, Role
 
 EMAIL_RE = r"^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
 
@@ -109,8 +109,8 @@ class MemberUpdateIn(BaseModel):
 class InviteCreateIn(BaseModel):
     email: str = Field(pattern=EMAIL_RE)
     role: Role = "member"
-    subteam_id: str = ""
-    subteam_role: SubteamRole = "volunteer"
+    department_id: str = ""
+    department_role: DepartmentRole = "volunteer"
 
     @field_validator("role")
     @classmethod
@@ -143,7 +143,7 @@ class ProjectCreateIn(BaseModel):
     deadline: str = ""
     priority: Priority = "Medium"
     status: ProjectStatus = "Planning"
-    subteam_id: str = ""
+    department_id: str = ""
     requirements: str = Field(default="", max_length=4000)
 
     @field_validator("start_date", "deadline")
@@ -160,7 +160,7 @@ class ProjectUpdateIn(BaseModel):
     deadline: str | None = None
     priority: Priority | None = None
     status: ProjectStatus | None = None
-    subteam_id: str | None = None
+    department_id: str | None = None
     requirements: str | None = Field(default=None, max_length=4000)
 
     @field_validator("start_date", "deadline")
@@ -183,7 +183,6 @@ class TaskCreateIn(BaseModel):
     priority: Priority = "Medium"
     status: TaskStatus = "Not Started"
     deadline: str = ""
-    subteam_id: str = ""
 
     @field_validator("deadline")
     @classmethod
@@ -232,7 +231,7 @@ class HandoverCreateIn(BaseModel):
     relevant_files: str = Field(default="", max_length=1000)
     deadline: str = ""
     notes: str = Field(default="", max_length=2000)
-    subteam_id: str = ""
+    department_id: str = ""
 
     @field_validator("deadline")
     @classmethod
@@ -283,40 +282,28 @@ class EventUpdateIn(BaseModel):
 
 
 class DepartmentCreateIn(BaseModel):
-    name: str = Field(min_length=1, max_length=120)
-    coordinator_id: str = ""
+    name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=1000)
+    coordinator_id: str = ""
+    event_id: str = ""
 
 
 class DepartmentUpdateIn(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=120)
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    description: str | None = Field(default=None, max_length=1000)
     coordinator_id: str | None = None
-    description: str | None = None
     status: Literal["Active", "Archived"] | None = None
 
 
 class DepartmentMemberIn(BaseModel):
     user_id: str = Field(min_length=1)
+    role: DepartmentRole = "volunteer"
 
 
-class SubteamCreateIn(BaseModel):
-    name: str = Field(min_length=1, max_length=80)
-    description: str = Field(default="", max_length=1000)
+class DepartmentMemberRoleIn(BaseModel):
+    role: DepartmentRole
 
 
-class SubteamUpdateIn(BaseModel):
-    description: str | None = Field(default=None, max_length=1000)
-
-
-class SubteamMemberIn(BaseModel):
-    user_id: str = Field(min_length=1)
-    role: SubteamRole = "volunteer"
-
-
-class SubteamMemberRoleIn(BaseModel):
-    role: SubteamRole
-
-
-class SubteamInviteIn(BaseModel):
+class DepartmentInviteIn(BaseModel):
     email: str = Field(pattern=EMAIL_RE)
-    role: SubteamRole = "volunteer"
+    role: DepartmentRole = "volunteer"

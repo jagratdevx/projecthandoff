@@ -35,29 +35,27 @@ SCHEMAS: dict[str, list[str]] = {
     "projects": [
         "project_id", "name", "description", "owner_id", "start_date",
         "deadline", "status", "priority", "created_at", "updated_at",
-        "subteam_id", "requirements",
+        "department_id", "requirements",
     ],
     "events": [
         "event_id", "name", "description", "start_date", "end_date",
         "owner_id", "status", "created_at",
     ],
-    "departments": ["department_id", "event_id", "name", "coordinator_id", "description", "status"],
-    "subteams": [
-        "subteam_id", "team_id", "name", "description",
-        "folder_id", "folder_url", "created_at",
+    "departments": [
+        "department_id", "team_id", "event_id", "name", "coordinator_id", "description",
+        "status", "folder_id", "folder_url", "created_at",
     ],
-    "subteam_members": ["subteam_id", "user_id", "role", "added_by", "added_at"],
-    "department_members": ["department_id", "user_id", "added_by", "added_at"],
+    "department_members": ["department_id", "user_id", "role", "added_by", "added_at"],
     "tasks": [
         "task_id", "project_id", "event_id", "department_id", "title", "description",
         "assigned_to", "created_by", "priority", "status", "deadline", "version",
-        "created_at", "updated_at", "subteam_id",
+        "created_at", "updated_at",
     ],
     "handovers": [
         "handover_id", "task_id", "previous_owner_id", "proposed_owner_id",
         "completed_work", "remaining_work", "current_state", "blockers",
         "next_actions", "relevant_files", "deadline", "status", "created_at", "accepted_at",
-        "subteam_id",
+        "department_id",
     ],
     "comments": ["comment_id", "task_id", "user_id", "comment", "created_at"],
     "task_status_requests": [
@@ -69,20 +67,20 @@ SCHEMAS: dict[str, list[str]] = {
         "action", "description", "timestamp",
     ],
     "activity_log": [
-        "activity_id", "team_id", "subteam_id", "project_id", "task_id", "user_id",
+        "activity_id", "team_id", "department_id", "project_id", "task_id", "user_id",
         "action", "description", "timestamp", "source",
     ],
     "team_memberships": [
         "membership_id", "user_id", "team_id", "email", "role",
         "state", "is_current", "joined_at",
     ],
-    "subteam_activity": [
-        "activity_id", "team_id", "subteam_id", "project_id", "task_id", "user_id",
+    "department_activity": [
+        "activity_id", "team_id", "department_id", "project_id", "task_id", "user_id",
         "action", "description", "timestamp",
     ],
     "invitations": [
         "invitation_id", "team_id", "email", "role", "token_hash", "expires_at", "status",
-        "subteam_id", "subteam_role",
+        "department_id", "department_role",
     ],
     "attachments": [
         "attachment_id", "task_id", "project_id", "drive_file_id", "file_name",
@@ -105,8 +103,6 @@ ID_COLUMNS: dict[str, str] = {
     "projects": "project_id",
     "events": "event_id",
     "departments": "department_id",
-    "subteams": "subteam_id",
-    "subteam_members": "",
     "department_members": "",
     "tasks": "task_id",
     "handovers": "handover_id",
@@ -115,7 +111,7 @@ ID_COLUMNS: dict[str, str] = {
     "activity": "activity_id",
     "activity_log": "activity_id",
     "team_memberships": "membership_id",
-    "subteam_activity": "activity_id",
+    "department_activity": "activity_id",
     "invitations": "invitation_id",
     "attachments": "attachment_id",
 }
@@ -451,17 +447,17 @@ class CsvStore:
                     continue
                 await self.insert(
                     "activity_log",
-                    {**entry, "subteam_id": "", "source": "main"},
+                    {**entry, "department_id": "", "source": "main"},
                     team_id,
                     allow_archived=True,
                 )
                 mirrored.add(entry.get("activity_id", ""))
-            for entry in await self.query("subteam_activity", team_id):
+            for entry in await self.query("department_activity", team_id):
                 if entry.get("activity_id", "") in mirrored:
                     continue
                 await self.insert(
                     "activity_log",
-                    {**entry, "source": "subteam"},
+                    {**entry, "source": "department"},
                     team_id,
                     allow_archived=True,
                 )
@@ -489,28 +485,28 @@ class CsvStore:
         await self._mirror_activity()
 
     async def backfill_project_scope_data(self) -> None:
-        """Infer missing project/subteam links from existing tasks (idempotent)."""
+        """Infer missing project/department links from existing tasks (idempotent)."""
         for team in await self.query("teams"):
             team_id = team.get("team_id", "")
             if not team_id:
                 continue
             projects = await self.query("projects", team_id)
             tasks = await self.query("tasks", team_id)
-            subteam_ids = {
-                row.get("subteam_id", "")
-                for row in await self.query("subteams", team_id)
-                if row.get("subteam_id", "")
+            department_ids = {
+                row.get("department_id", "")
+                for row in await self.query("departments", team_id)
+                if row.get("department_id", "")
             }
             inferred: dict[str, str] = {}
             for project in projects:
                 project_id = project.get("project_id", "")
-                if not project_id or project.get("subteam_id"):
+                if not project_id or project.get("department_id"):
                     continue
                 candidates = {
-                    task.get("subteam_id", "")
+                    task.get("department_id", "")
                     for task in tasks
                     if task.get("project_id") == project_id
-                    and task.get("subteam_id", "") in subteam_ids
+                    and task.get("department_id", "") in department_ids
                 }
                 if len(candidates) == 1:
                     inferred[project_id] = next(iter(candidates))
@@ -519,16 +515,16 @@ class CsvStore:
 
             def assign_projects(rows: list[dict]) -> list[dict]:
                 for row in rows:
-                    if row.get("project_id", "") in inferred and not row.get("subteam_id"):
-                        row["subteam_id"] = inferred[row["project_id"]]
+                    if row.get("project_id", "") in inferred and not row.get("department_id"):
+                        row["department_id"] = inferred[row["project_id"]]
                 return rows
 
             await self.mutate("projects", assign_projects, team_id, allow_archived=True)
 
             def assign_tasks(rows: list[dict]) -> list[dict]:
                 for row in rows:
-                    if row.get("project_id", "") in inferred and not row.get("subteam_id"):
-                        row["subteam_id"] = inferred[row["project_id"]]
+                    if row.get("project_id", "") in inferred and not row.get("department_id"):
+                        row["department_id"] = inferred[row["project_id"]]
                 return rows
 
             await self.mutate("tasks", assign_tasks, team_id, allow_archived=True)

@@ -97,7 +97,7 @@ export function HandoverDetail() {
         subtitle={`Handover from ${names[handover.previous_owner_id] ?? "Unknown"} to ${names[handover.proposed_owner_id] ?? "Unknown"}`}
         actions={
           <div className="flex flex-wrap items-center gap-2">
-            {handover.subteam_name && <Badge value={handover.subteam_name} />}
+            {handover.department_name && <Badge value={handover.department_name} />}
             <Badge value={handover.status} />
           </div>
         }
@@ -108,7 +108,7 @@ export function HandoverDetail() {
           <p className="flex-1 text-sm text-amber-900 dark:text-amber-200">
             {isProposedOwner
               ? "You have been asked to take over this task. Review the context below before accepting."
-              : `You can review this handover${handover.subteam_name ? ` for ${handover.subteam_name}` : ""}. Check the context below before deciding.`}
+              : `You can review this handover${handover.department_name ? ` for ${handover.department_name}` : ""}. Check the context below before deciding.`}
           </p>
           <Button onClick={() => void act("accept", undefined, "Handover accepted — the task is now yours")} loading={busy}>
             <Check className="h-4 w-4" aria-hidden /> Accept

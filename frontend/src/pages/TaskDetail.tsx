@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { ArrowLeftRight, FileDown, History, Send, Trash2, Upload } from "lucide-react";
 import { api, downloadAttachment } from "../api/client";
-import type { Activity, Attachment, Comment, Handover, Project, Subteam, Task, TaskStatus, TaskStatusRequest, User } from "../api/types";
+import type { Activity, Attachment, Comment, Handover, Department, Task, TaskStatus, TaskStatusRequest, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useMembers } from "../hooks/useMembers";
 import { useAuth } from "../state/AuthContext";
@@ -35,7 +35,7 @@ interface TaskDetailData {
 }
 
 interface HandoverForm {
-  subteam_id: string;
+  department_id: string;
   proposed_owner_id: string;
   completed_work: string;
   remaining_work: string;
@@ -48,7 +48,7 @@ interface HandoverForm {
 }
 
 const EMPTY_HANDOVER: HandoverForm = {
-  subteam_id: "",
+  department_id: "",
   proposed_owner_id: "",
   completed_work: "",
   remaining_work: "",
@@ -73,9 +73,8 @@ export function TaskDetail() {
     [id],
     15000,
   );
-  const { data: projects } = useResource<Project[]>(() => api("/api/projects"), [], 60000);
-  const { data: subteams } = useResource<Subteam[]>(
-    () => (team ? api(`/api/teams/${team.team_id}/subteams`) : Promise.resolve([])),
+  const { data: departments } = useResource<Department[]>(
+    () => (team ? api(`/api/teams/${team.team_id}/departments`) : Promise.resolve([])),
     [team?.team_id],
     0,
   );
@@ -97,9 +96,8 @@ export function TaskDetail() {
 
   const { task, comments, attachments, handovers, activity, names } = data;
   const fullAccess = ["owner", "admin", "council", "teacher"].includes(user?.role ?? "");
-  const mySubteamRole = user?.subteams?.find((s) => s.subteam_id === task.subteam_id)?.role;
-  const canManageTask = fullAccess || mySubteamRole === "coordinator";
-  const projectName = projects?.find((p) => p.project_id === task.project_id)?.name;
+  const myDepartmentRole = user?.departments?.find((s) => s.department_id === task.department_id)?.role;
+  const canManageTask = fullAccess || myDepartmentRole === "coordinator";
   const canDelete = user && (user.role === "owner" || user.role === "admin" || task.created_by === user.user_id);
 
   const patchTask = async (patch: Record<string, unknown>, successMessage: string) => {
@@ -200,7 +198,7 @@ export function TaskDetail() {
     try {
       await api("/api/handovers", {
         method: "POST",
-        body: { ...handoverForm, task_id: task.task_id, subteam_id: handoverForm.subteam_id },
+        body: { ...handoverForm, task_id: task.task_id, department_id: handoverForm.department_id },
       });
       toast.push("success", "Handover request sent");
       setHandoverOpen(false);
@@ -224,16 +222,11 @@ export function TaskDetail() {
 
       <PageHeader
         title={task.title}
-        subtitle={projectName ? `Project: ${projectName}` : "No project"}
+        subtitle="Task details"
         actions={
           <>
             <Badge value={task.status} />
             <Badge value={task.priority} />
-            {task.project_id && (
-              <Link to={`/projects/${task.project_id}`}>
-                <Button variant="secondary">Open project</Button>
-              </Link>
-            )}
             {(isAssignee || user?.role === "owner" || user?.role === "admin") && !hasOpenHandover && (
               <Button
                 onClick={() => {
@@ -498,15 +491,15 @@ export function TaskDetail() {
         </p>
         <form onSubmit={createHandover} className="space-y-4">
           {handoverError && <p className="text-sm text-red-600 dark:text-red-400">{handoverError}</p>}
-          <Field label="Subteam" hint="Optional — leave blank to use the task's subteam.">
+          <Field label="Department" hint="Optional — leave blank to use the task's department.">
             <Select
-              value={handoverForm.subteam_id}
-              onChange={(e) => setHandoverForm({ ...handoverForm, subteam_id: e.target.value })}
+              value={handoverForm.department_id}
+              onChange={(e) => setHandoverForm({ ...handoverForm, department_id: e.target.value })}
             >
               <option value="">Main team</option>
-              {(subteams ?? []).map((subteam) => (
-                <option key={subteam.subteam_id} value={subteam.subteam_id}>
-                  {subteam.name}
+              {(departments ?? []).map((department) => (
+                <option key={department.department_id} value={department.department_id}>
+                  {department.name}
                 </option>
               ))}
             </Select>

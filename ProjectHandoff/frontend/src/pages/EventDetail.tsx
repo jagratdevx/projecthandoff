@@ -4,8 +4,10 @@ import { Plus, Trash2, UserPlus } from "lucide-react";
 import { api } from "../api/client";
 import type { Department, Event, Task, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
+import { useVolunteerMode } from "../hooks/useVolunteerMode";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
+import { AdminOnly } from "../components/AdminOnly";
 import {
   Badge,
   Button,
@@ -35,6 +37,7 @@ export function EventDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const volunteer = useVolunteerMode();
   const toast = useToast();
 
   const { data, loading, error, reload } = useResource<EventDetailData>(() => api(`/api/events/${id}`), [id], 15000);
@@ -130,7 +133,7 @@ export function EventDetail() {
   };
 
   return (
-    <div>
+    <div className="flex flex-col">
       <button onClick={() => navigate("/events")} className="mb-3 text-sm text-stone-500 hover:text-stone-900 dark:hover:text-stone-100">
         ← Back to events
       </button>
@@ -141,7 +144,7 @@ export function EventDetail() {
         actions={<Badge value={event.status} />}
       />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
+      <div className={`mb-6 grid grid-cols-2 gap-4 sm:grid-cols-4 ${volunteer ? "order-2" : "order-1"}`}>
         <Card className="p-4">
           <p className="text-xs text-stone-500">Dates</p>
           <p className="mt-1 text-sm font-medium">
@@ -164,13 +167,15 @@ export function EventDetail() {
       </div>
 
       {/* Departments */}
-      <Card className="mb-6">
+      <Card className={`mb-6 ${volunteer ? "order-3" : "order-2"}`}>
         <CardHeader
           title="Departments"
           action={
-            <Button variant="secondary" onClick={() => setDeptOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden /> Add department
-            </Button>
+            <AdminOnly>
+              <Button variant="secondary" onClick={() => setDeptOpen(true)}>
+                <Plus className="h-4 w-4" aria-hidden /> Add department
+              </Button>
+            </AdminOnly>
           }
         />
         <div className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -189,26 +194,30 @@ export function EventDetail() {
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Button variant="ghost" onClick={() => { setMemberModal(department); setDeptMemberAdds(""); }} aria-label={`Manage members of ${department.name}`}>
-                    <UserPlus className="h-4 w-4" aria-hidden />
-                  </Button>
-                  {canManage && department.status === "Active" && (
-                    <Button
-                      variant="ghost"
-                      onClick={async () => {
-                        try {
-                          await api(`/api/departments/${department.department_id}`, { method: "PATCH", body: { status: "Archived" } });
-                          toast.push("success", "Department archived");
-                          void reload();
-                        } catch (err) {
-                          toast.push("error", err instanceof Error ? err.message : "Archive failed");
-                        }
-                      }}
-                      aria-label={`Archive ${department.name}`}
-                    >
-                      <Trash2 className="h-4 w-4" aria-hidden />
+                  <AdminOnly>
+                    <Button variant="ghost" onClick={() => { setMemberModal(department); setDeptMemberAdds(""); }} aria-label={`Manage members of ${department.name}`}>
+                      <UserPlus className="h-4 w-4" aria-hidden />
                     </Button>
-                  )}
+                  </AdminOnly>
+                  <AdminOnly>
+                    {canManage && department.status === "Active" && (
+                      <Button
+                        variant="ghost"
+                        onClick={async () => {
+                          try {
+                            await api(`/api/departments/${department.department_id}`, { method: "PATCH", body: { status: "Archived" } });
+                            toast.push("success", "Department archived");
+                            void reload();
+                          } catch (err) {
+                            toast.push("error", err instanceof Error ? err.message : "Archive failed");
+                          }
+                        }}
+                        aria-label={`Archive ${department.name}`}
+                      >
+                        <Trash2 className="h-4 w-4" aria-hidden />
+                      </Button>
+                    )}
+                  </AdminOnly>
                 </div>
               </div>
               <ProgressBar completed={department.progress?.completed ?? 0} total={department.progress?.total ?? 0} className="mt-2.5" />
@@ -218,13 +227,21 @@ export function EventDetail() {
       </Card>
 
       {/* Tasks */}
-      <Card>
+      {volunteer && (
+        <div className="order-1 mb-2 flex items-center gap-2">
+          <span className="h-0.5 w-8 rounded-full bg-brand-600" aria-hidden />
+          <p className="eyebrow">Your event tasks</p>
+        </div>
+      )}
+      <Card className={`${volunteer ? "order-1 mb-6 editorial-accent" : "order-3"}`}>
         <CardHeader
           title={`Event tasks (${tasks.length})`}
           action={
-            <Button variant="secondary" onClick={() => setTaskOpen(true)}>
-              <Plus className="h-4 w-4" aria-hidden /> Add task
-            </Button>
+            <AdminOnly>
+              <Button variant="secondary" onClick={() => setTaskOpen(true)}>
+                <Plus className="h-4 w-4" aria-hidden /> Add task
+              </Button>
+            </AdminOnly>
           }
         />
         <div className="divide-y divide-stone-100 dark:divide-stone-800">
@@ -244,11 +261,13 @@ export function EventDetail() {
                 <div className="flex shrink-0 items-center gap-2">
                   <Badge value={task.priority} className="hidden sm:inline-flex" />
                   <Badge value={task.status} />
-                  {user && (task.created_by === user.user_id || user.role === "owner" || user.role === "admin") && (
-                    <Button variant="ghost" className="p-1" onClick={() => setRemoveTaskConfirm(task)} aria-label={`Delete ${task.title}`}>
-                      <Trash2 className="h-3.5 w-3.5" aria-hidden />
-                    </Button>
-                  )}
+                  <AdminOnly>
+                    {user && (task.created_by === user.user_id || user.role === "owner" || user.role === "admin") && (
+                      <Button variant="ghost" className="p-1" onClick={() => setRemoveTaskConfirm(task)} aria-label={`Delete ${task.title}`}>
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden />
+                      </Button>
+                    )}
+                  </AdminOnly>
                 </div>
               </div>
             );
@@ -257,7 +276,8 @@ export function EventDetail() {
       </Card>
 
       {/* Add department modal */}
-      <Modal open={deptOpen} onClose={() => setDeptOpen(false)} title="Add department">
+      <AdminOnly>
+        <Modal open={deptOpen} onClose={() => setDeptOpen(false)} title="Add department">
         <form onSubmit={createDepartment} className="space-y-4">
           <Field label="Name">
             <Input required value={deptForm.name} onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })} placeholder="Logistics" />
@@ -284,10 +304,12 @@ export function EventDetail() {
             </Button>
           </div>
         </form>
-      </Modal>
+        </Modal>
+      </AdminOnly>
 
       {/* Add task modal */}
-      <Modal open={taskOpen} onClose={() => setTaskOpen(false)} title="Add event task" wide>
+      <AdminOnly>
+        <Modal open={taskOpen} onClose={() => setTaskOpen(false)} title="Add event task" wide>
         <form onSubmit={createTask} className="space-y-4">
           <Field label="Title">
             <Input required value={taskForm.title} onChange={(e) => setTaskForm({ ...taskForm, title: e.target.value })} placeholder="Confirm sponsor booths" />
@@ -338,10 +360,12 @@ export function EventDetail() {
             </Button>
           </div>
         </form>
-      </Modal>
+        </Modal>
+      </AdminOnly>
 
       {/* Department members modal */}
-      <Modal open={!!memberModal} onClose={() => setMemberModal(null)} title={`Members · ${memberModal?.name ?? ""}`}>
+      <AdminOnly>
+        <Modal open={!!memberModal} onClose={() => setMemberModal(null)} title={`Members · ${memberModal?.name ?? ""}`}>
         <div className="space-y-4">
           <div className="space-y-1.5">
             {(memberModal?.member_ids ?? []).length === 0 && (
@@ -378,16 +402,19 @@ export function EventDetail() {
             </Select>
           </Field>
         </div>
-      </Modal>
+        </Modal>
+      </AdminOnly>
 
-      <ConfirmDialog
-        open={!!removeTaskConfirm}
-        onClose={() => setRemoveTaskConfirm(null)}
-        onConfirm={() => removeTaskConfirm && void deleteTask(removeTaskConfirm)}
-        title="Delete task"
-        message={`Delete “${removeTaskConfirm?.title ?? ""}”?`}
-        confirmLabel="Delete"
-      />
+      <AdminOnly>
+        <ConfirmDialog
+          open={!!removeTaskConfirm}
+          onClose={() => setRemoveTaskConfirm(null)}
+          onConfirm={() => removeTaskConfirm && void deleteTask(removeTaskConfirm)}
+          title="Delete task"
+          message={`Delete “${removeTaskConfirm?.title ?? ""}”?`}
+          confirmLabel="Delete"
+        />
+      </AdminOnly>
     </div>
   );
 }

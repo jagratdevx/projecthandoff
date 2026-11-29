@@ -9,13 +9,13 @@ type ButtonVariant = "primary" | "secondary" | "danger" | "ghost";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
   primary:
-    "bg-brand-600 text-white shadow-sm ring-1 ring-inset ring-white/10 hover:bg-brand-700 focus-visible:ring-brand-500 disabled:hover:bg-brand-600",
+    "bg-brand-700 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_18px_-10px_rgba(29,107,90,0.75)] ring-1 ring-inset ring-white/10 hover:bg-brand-800 hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_10px_22px_-10px_rgba(29,107,90,0.85)] focus-visible:ring-brand-500 disabled:hover:bg-brand-700",
   secondary:
-    "border border-stone-300/90 bg-white text-stone-700 shadow-sm hover:border-stone-400 hover:bg-stone-50 focus-visible:ring-stone-400 dark:border-stone-700 dark:bg-stone-900 dark:text-stone-200 dark:hover:border-stone-600 dark:hover:bg-stone-800",
+    "border border-stone-300/90 bg-white/90 text-stone-700 shadow-[0_1px_2px_rgba(28,25,23,0.05)] hover:border-brand-300 hover:bg-brand-50/60 hover:text-brand-800 focus-visible:ring-stone-400 dark:border-stone-700 dark:bg-stone-900/80 dark:text-stone-200 dark:hover:border-brand-700 dark:hover:bg-brand-500/10 dark:hover:text-brand-200",
   danger:
-    "bg-red-600 text-white shadow-sm ring-1 ring-inset ring-white/10 hover:bg-red-700 focus-visible:ring-red-500",
+    "bg-red-600 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_8px_18px_-10px_rgba(153,27,27,0.7)] ring-1 ring-inset ring-white/10 hover:bg-red-700 focus-visible:ring-red-500",
   ghost:
-    "text-stone-600 hover:bg-stone-200/60 hover:text-stone-900 focus-visible:ring-stone-400 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100",
+    "text-stone-600 hover:bg-stone-200/60 hover:text-stone-900 focus-visible:ring-stone-400 dark:text-stone-400 dark:hover:bg-stone-800/70 dark:hover:text-stone-100",
 };
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -26,7 +26,7 @@ interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 export function Button({ variant = "primary", loading, className = "", children, disabled, ...rest }: ButtonProps) {
   return (
     <button
-      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f5f2] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:active:translate-y-0 dark:focus-visible:ring-offset-stone-950 sm:min-h-0 ${BUTTON_VARIANTS[variant]} ${className}`}
+      className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold tracking-[-0.005em] transition-[background-color,border-color,box-shadow,color,transform] duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-[#f6f5f2] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-60 disabled:active:translate-y-0 dark:focus-visible:ring-offset-stone-950 sm:min-h-0 ${BUTTON_VARIANTS[variant]} ${className}`}
       disabled={disabled || loading}
       {...rest}
     >
@@ -53,9 +53,9 @@ export function Select(props: SelectHTMLAttributes<HTMLSelectElement>) {
 export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return (
     <label className="block">
-      <span className="mb-1.5 block text-[13px] font-medium text-stone-700 dark:text-stone-300">{label}</span>
+      <span className="mb-2 block text-[13px] font-semibold text-stone-700 dark:text-stone-300">{label}</span>
       {children}
-      {hint && <span className="mt-1.5 block text-xs text-stone-500 dark:text-stone-400">{hint}</span>}
+      {hint && <span className="mt-2 block text-xs leading-relaxed text-stone-500 dark:text-stone-400">{hint}</span>}
     </label>
   );
 }
@@ -68,7 +68,7 @@ export function Card({ children, className = "" }: { children: ReactNode; classN
 
 export function CardHeader({ title, action }: { title: string; action?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/80 px-5 py-4 dark:border-stone-800/80">
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-200/80 bg-stone-50/40 px-5 py-4 dark:border-stone-800/80 dark:bg-white/[0.02]">
       <h2 className="min-w-0 text-sm font-semibold tracking-tight text-stone-900 dark:text-stone-100">{title}</h2>
       {action && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{action}</div>}
     </div>
@@ -77,12 +77,13 @@ export function CardHeader({ title, action }: { title: string; action?: ReactNod
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <div className="mb-8 flex flex-wrap items-end justify-between gap-5 border-b border-stone-200/70 pb-5 dark:border-stone-800/70">
       <div className="min-w-0">
-        <h1 className="text-[26px] font-semibold leading-[1.15] tracking-[-0.02em] text-stone-900 dark:text-stone-50 sm:text-[30px]">
+        <span className="mb-3 block h-[3px] w-10 rounded-full bg-gradient-to-r from-brand-700 via-brand-500 to-brand-200" aria-hidden />
+        <h1 className="display-title text-[28px] leading-[1.12] text-stone-900 dark:text-stone-50 sm:text-[34px]">
           {title}
         </h1>
-        {subtitle && <p className="mt-1.5 text-sm text-stone-500 dark:text-stone-400">{subtitle}</p>}
+        {subtitle && <p className="mt-2 max-w-2xl text-sm leading-relaxed text-stone-500 dark:text-stone-400">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -125,9 +126,9 @@ export function Badge({ value, className = "" }: { value: string; className?: st
     "bg-stone-100 text-stone-600 ring-stone-500/15 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-400/20";
   return (
     <span
-      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium ring-1 ring-inset ${style} ${className}`}
+      className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-[0.01em] ring-1 ring-inset ${style} ${className}`}
     >
-      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70" aria-hidden />
+      <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60" aria-hidden />
       {value.replace(/_/g, " ")}
     </span>
   );
@@ -140,7 +141,7 @@ export function ProgressBar({ completed, total, className = "" }: { completed: n
   return (
     <div className={`flex items-center gap-2 ${className}`}>
       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-stone-200/80 dark:bg-stone-800">
-        <div className="h-full rounded-full bg-brand-600 transition-all duration-500" style={{ width: `${pct}%` }} />
+        <div className="h-full rounded-full bg-gradient-to-r from-brand-700 to-brand-400 transition-all duration-150" style={{ width: `${pct}%` }} />
       </div>
       <span className="w-9 text-right text-xs tabular-nums text-stone-500 dark:text-stone-400">{pct}%</span>
     </div>
@@ -177,7 +178,7 @@ export function Modal({
   return (
     <div
       ref={backdropRef}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/40 p-4 backdrop-blur-sm"
+      className="modal-backdrop fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 p-4 backdrop-blur-[3px]"
       onMouseDown={(event) => {
         if (event.target === backdropRef.current) onClose();
       }}
@@ -185,12 +186,12 @@ export function Modal({
       aria-modal="true"
       aria-label={title}
     >
-      <div className={`card-base max-h-[90vh] w-full overflow-y-auto shadow-card-hover ${wide ? "max-w-2xl" : "max-w-md"} p-5`}>
-        <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold tracking-tight text-stone-900 dark:text-stone-50">{title}</h2>
+      <div className={`modal-panel card-base max-h-[90vh] w-full overflow-y-auto shadow-card-hover ${wide ? "max-w-2xl" : "max-w-md"} p-6`}>
+        <div className="mb-5 flex items-start justify-between gap-4 border-b border-stone-200/70 pb-4 dark:border-stone-800/70">
+          <h2 className="display-title text-xl leading-tight text-stone-900 dark:text-stone-50">{title}</h2>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-stone-500 transition hover:bg-stone-100 hover:text-stone-900 dark:hover:bg-stone-800 dark:hover:text-stone-100"
+            className="rounded-full p-2 text-stone-500 transition-colors duration-150 hover:bg-stone-100 hover:text-stone-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:hover:bg-stone-800 dark:hover:text-stone-100"
             aria-label="Close dialog"
           >
             <X className="h-4 w-4" aria-hidden />
@@ -253,13 +254,13 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-300/90 bg-white/50 px-6 py-14 text-center dark:border-stone-700 dark:bg-stone-900/40">
+    <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-300/90 bg-gradient-to-b from-white/70 to-brand-50/30 px-6 py-14 text-center dark:border-stone-700 dark:from-stone-900/50 dark:to-brand-500/5">
       {icon && (
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-stone-100 text-stone-400 dark:bg-stone-800 dark:text-stone-500">
+        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-50 text-brand-600 ring-1 ring-inset ring-brand-600/10 dark:bg-brand-500/10 dark:text-brand-300 dark:ring-brand-400/20">
           {icon}
         </div>
       )}
-      <p className="text-sm font-semibold text-stone-900 dark:text-stone-100">{title}</p>
+      <p className="display-title text-lg text-stone-900 dark:text-stone-100">{title}</p>
       {description && <p className="mt-1.5 max-w-sm text-sm leading-relaxed text-stone-500 dark:text-stone-400">{description}</p>}
       {action && <div className="mt-5">{action}</div>}
     </div>
@@ -311,7 +312,7 @@ export function Tabs<T extends string>({
           role="tab"
           aria-selected={value === tab.id}
           onClick={() => onChange(tab.id)}
-          className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition ${
+          className={`flex items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-1.5 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70 ${
             value === tab.id
               ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-stone-50"
               : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"
@@ -338,7 +339,7 @@ export function Avatar({ name, className = "" }: { name: string; className?: str
     .join("");
   return (
     <div
-      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 ring-1 ring-inset ring-brand-600/10 dark:bg-brand-500/15 dark:text-brand-200 dark:ring-brand-400/20 ${className}`}
+      className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-brand-100 to-brand-200 text-xs font-semibold text-brand-800 ring-1 ring-inset ring-brand-600/15 dark:from-brand-500/20 dark:to-brand-500/10 dark:text-brand-200 dark:ring-brand-400/20 ${className}`}
       aria-hidden
     >
       {text || "?"}

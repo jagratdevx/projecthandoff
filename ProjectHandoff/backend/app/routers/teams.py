@@ -21,7 +21,7 @@ from app.schemas.api import (
     TeamDriveFolderIn,
     TeamUpdateIn,
 )
-from app.security import create_signed_state, hash_token, read_signed_state
+from app.security import create_signed_state, hash_invite_code, hash_token, read_signed_state
 from app.services.activity import (
     ACTION_DRIVE_FOLDER_CONNECTED,
     ACTION_INVITE_CREATED,
@@ -41,6 +41,7 @@ from app.services.drive_share import (
     unshare_resources_from_member,
 )
 from app.services.drive_link import drive_folder_url, extract_drive_folder_id
+from app.services.invite_codes import generate_team_code, resolve_invitation
 from app.services.memberships import (
     active_memberships,
     add_team_membership,
@@ -777,6 +778,7 @@ async def create_invitation(team_id: str, payload: InviteCreateIn, user: Current
         "status": "pending",
         "department_id": payload.department_id,
         "department_role": payload.department_role,
+        "code_kind": "",
     }
     await db.insert("invitations", invitation)
     await log_activity(
@@ -834,21 +836,26 @@ async def revoke_invitation(team_id: str, invitation_id: str, user: CurrentUser,
 
 
 @invitations_router.get("/invitations/validate")
-async def validate_invitation(token: str, db: DbDep) -> dict:
-    token_hash = hash_token(token.strip())
-    invites = await db.query("invitations")
-    invite = next((i for i in invites if i.get("token_hash") == token_hash), None)
+async def validate_invitation(token: str, db: DbDep, settings: SettingsDep) -> dict:
+    invite, is_code = await resolve_invitation(db, token, settings)
     if invite is None or invite.get("status") != "pending":
         raise HTTPException(status_code=400, detail="This invitation is invalid or has already been used")
-    if invite.get("expires_at") and invite["expires_at"] < now_iso():
+    if not is_code and invite.get("expires_at") and invite["expires_at"] < now_iso():
         raise HTTPException(status_code=400, detail="This invitation has expired")
     teams = await db.query("teams")
     team = next((t for t in teams if t.get("team_id") == invite["team_id"]), None)
     if team is None:
         raise HTTPException(status_code=400, detail="The invited team no longer exists")
     if team.get("status") != "active":
-        raise HTTPException(status_code=400, detail="This team's event is complete; invite links are no longer active")
-    result = {"team_name": team["name"], "team_id": team["team_id"], "role": invite["role"], "email": invite["email"]}
+        raise HTTPException(status_code=400, detail="This team's event is complete; invites are no longer active")
+    result = {
+        "team_name": team["name"],
+        "team_id": team["team_id"],
+        "role": invite["role"],
+        "email": "*" if is_code else invite["email"],
+        "kind": "team_code" if is_code else "invite",
+        "reusable": is_code,
+    }
     department_id = invite.get("department_id", "")
     if department_id:
         department = await get_department(db, team["team_id"], department_id)
@@ -860,3 +867,93 @@ async def validate_invitation(token: str, db: DbDep) -> dict:
             "department_role": invite.get("department_role", "volunteer"),
         })
     return result
+
+
+@router.post("/{team_id}/team-code", status_code=201)
+async def create_team_code(team_id: str, user: CurrentUser, db: DbDep, settings: SettingsDep) -> dict:
+    require_roles(user, "owner", "admin")
+    if user.get("team_id") != team_id:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    invites = await db.query("invitations")
+    previous = [
+        row for row in invites
+        if row.get("team_id") == team_id
+        and row.get("code_kind") == "team_code"
+        and row.get("status") == "pending"
+    ]
+    while True:
+        code = generate_team_code()
+        code_hash = hash_invite_code(code, settings.secret_key)
+        if not any(row.get("token_hash") == code_hash for row in invites):
+            break
+
+    def rotate(rows: list[dict]) -> list[dict]:
+        old_ids = {row.get("invitation_id", "") for row in previous}
+        for row in rows:
+            if row.get("invitation_id", "") in old_ids:
+                row["status"] = "revoked"
+        rows.append({
+            "invitation_id": new_id(),
+            "team_id": team_id,
+            "email": "*",
+            "role": "member",
+            "token_hash": code_hash,
+            "expires_at": "",
+            "status": "pending",
+            "department_id": "",
+            "department_role": "volunteer",
+            "code_kind": "team_code",
+        })
+        return rows
+
+    await db.mutate("invitations", rotate)
+    await log_activity(
+        db, team_id=team_id, action=ACTION_INVITE_CREATED,
+        description=f"{user['name']} created a reusable team code",
+        user_id=user["user_id"],
+    )
+    return {"code": code, "team_id": team_id}
+
+
+@router.get("/{team_id}/team-code")
+async def get_team_code(team_id: str, user: CurrentUser, db: DbDep) -> dict:
+    require_roles(user, "owner", "admin")
+    if user.get("team_id") != team_id:
+        raise HTTPException(status_code=404, detail="Team not found")
+    row = next(
+        (
+            item for item in await db.query("invitations")
+            if item.get("team_id") == team_id and item.get("code_kind") == "team_code"
+        ),
+        None,
+    )
+    if row is None:
+        return {"active": False, "status": "none"}
+    return {
+        "active": row.get("status") == "pending",
+        "status": row.get("status", ""),
+        "invitation_id": row.get("invitation_id", ""),
+    }
+
+
+@router.post("/{team_id}/team-code/revoke")
+async def revoke_team_code(team_id: str, user: CurrentUser, db: DbDep) -> dict:
+    require_roles(user, "owner", "admin")
+    if user.get("team_id") != team_id:
+        raise HTTPException(status_code=404, detail="Team not found")
+
+    def revoke(rows: list[dict]) -> list[dict]:
+        for row in rows:
+            if row.get("team_id") == team_id and row.get("code_kind") == "team_code" and row.get("status") == "pending":
+                row["status"] = "revoked"
+        return rows
+
+    await db.mutate("invitations", revoke)
+    await log_activity(
+        db, team_id=team_id, action=ACTION_INVITE_REVOKED,
+        description=f"{user['name']} revoked the reusable team code",
+        user_id=user["user_id"],
+    )
+    return {"ok": True}
+

@@ -80,7 +80,11 @@ SCHEMAS: dict[str, list[str]] = {
     ],
     "invitations": [
         "invitation_id", "team_id", "email", "role", "token_hash", "expires_at", "status",
-        "department_id", "department_role",
+        "department_id", "department_role", "code_kind",
+    ],
+    "credits": [
+        "credit_id", "user_id", "team_id", "department_id", "task_id", "handover_id",
+        "action", "points", "created_at",
     ],
     "attachments": [
         "attachment_id", "task_id", "project_id", "drive_file_id", "file_name",
@@ -113,6 +117,7 @@ ID_COLUMNS: dict[str, str] = {
     "team_memberships": "membership_id",
     "department_activity": "activity_id",
     "invitations": "invitation_id",
+    "credits": "credit_id",
     "attachments": "attachment_id",
 }
 

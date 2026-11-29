@@ -10,6 +10,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Rocket,
   Settings as SettingsIcon,
   Sun,
   Users,
@@ -31,6 +32,7 @@ const NAV_ITEMS = [
   { to: "/team", label: "Team", icon: Users },
   { to: "/memories", label: "Memories", icon: Archive },
   { to: "/activity", label: "Activity", icon: History },
+  { to: "/deployments", label: "Deployments", icon: Rocket },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
 ];
 

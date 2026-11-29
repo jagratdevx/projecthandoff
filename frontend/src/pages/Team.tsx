@@ -1,10 +1,11 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Archive, Check, Copy, ExternalLink, FolderOpen, Link2, RefreshCw, Send, Share2, Trash2, UserPlus } from "lucide-react";
+import { Archive, Check, Copy, ExternalLink, FolderOpen, KeyRound, Link2, RefreshCw, Send, Share2, Trash2, UserPlus } from "lucide-react";
 import { api, ApiError } from "../api/client";
-import type { Invitation, Team, TeamDriveStatus, User } from "../api/types";
+import type { CreditsDashboard, Invitation, Team, TeamCodeStatus, TeamDriveStatus, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useReadOnly } from "../hooks/useReadOnly";
+import { AdminOnly } from "../components/AdminOnly";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 import {
@@ -29,6 +30,12 @@ type TeamTab = "members" | "departments" | "invitations";
 const DRIVE_SETUP_HELP =
   "One-time, free (~10 minutes): console.cloud.google.com → create a project → enable the Google Drive API → OAuth consent screen (External, add yourself as test user) → Credentials → OAuth client ID → Web application. Paste the redirect URI below as an Authorized redirect URI, then copy the client ID and secret here.";
 
+const EMPTY_CREDITS: CreditsDashboard = {
+  me: { user_id: "", name: "", points: 0, rank: 0 },
+  team: [],
+  departments: [],
+};
+
 export function TeamPage() {
   const { user, refresh, canCreateTeam, completeTeam } = useAuth();
   const toast = useToast();
@@ -48,6 +55,18 @@ export function TeamPage() {
     () => (team ? api(`/api/teams/${team.team_id}/invitations`) : Promise.resolve([])),
     [team?.team_id],
     0,
+  );
+
+  const { data: codeStatus, reload: reloadCodeStatus } = useResource<TeamCodeStatus>(
+    () => (team ? api(`/api/teams/${team.team_id}/team-code`) : Promise.resolve({ active: false, status: "none" })),
+    [team?.team_id],
+    0,
+  );
+
+  const { data: credits } = useResource<CreditsDashboard>(
+    () => (team ? api("/api/dashboard/credits") : Promise.resolve(EMPTY_CREDITS)),
+    [team?.team_id],
+    30000,
   );
 
   const { data: driveStatus, loading: driveLoading, reload: reloadDriveStatus } = useResource<TeamDriveStatus>(
@@ -104,6 +123,11 @@ export function TeamPage() {
   const [completeOpen, setCompleteOpen] = useState(false);
   const [forceOpen, setForceOpen] = useState(false);
   const [completing, setCompleting] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
+  const [generatedCode, setGeneratedCode] = useState("");
+  const [codeCopied, setCodeCopied] = useState(false);
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeRevokeOpen, setCodeRevokeOpen] = useState(false);
 
 
   // ------------------------------------------------------------------ create team
@@ -321,6 +345,54 @@ export function TeamPage() {
     }
   };
 
+  const createCode = async () => {
+    if (!team) return;
+    setCodeBusy(true);
+    try {
+      const result = await api<{ code: string }>(`/api/teams/${team.team_id}/team-code`, { method: "POST" });
+      setGeneratedCode(result.code);
+      setCodeCopied(false);
+      setCodeOpen(true);
+      toast.push("success", codeStatus?.active ? "Code rotated — the old code no longer works" : "Team code created");
+      void reloadCodeStatus();
+    } catch (err) {
+      toast.push("error", err instanceof Error ? err.message : "Could not create the team code");
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
+  const copyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(generatedCode);
+      setCodeCopied(true);
+    } catch {
+      toast.push("error", "Copy failed — select and copy the code manually");
+    }
+  };
+
+  const closeCode = () => {
+    setCodeOpen(false);
+    setGeneratedCode("");
+    setCodeCopied(false);
+  };
+
+  const revokeCode = async () => {
+    if (!team) return;
+    setCodeBusy(true);
+    try {
+      await api(`/api/teams/${team.team_id}/team-code/revoke`, { method: "POST" });
+      setCodeRevokeOpen(false);
+      setGeneratedCode("");
+      toast.push("success", "Team code revoked");
+      void reloadCodeStatus();
+    } catch (err) {
+      toast.push("error", err instanceof Error ? err.message : "Could not revoke the code");
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
   const removeMember = async (member: User) => {
     try {
       await api(`/api/teams/${team.team_id}/members/${member.user_id}`, { method: "DELETE" });
@@ -371,15 +443,17 @@ export function TeamPage() {
               </Button>
             )}
             {isAdmin && (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  setEditForm({ name: team.name, description: team.description });
-                  setEditOpen(true);
-                }}
-              >
-                Edit team
-              </Button>
+              <AdminOnly>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    setEditForm({ name: team.name, description: team.description });
+                    setEditOpen(true);
+                  }}
+                >
+                  Edit team
+                </Button>
+              </AdminOnly>
             )}
           </>
         }
@@ -473,6 +547,76 @@ export function TeamPage() {
           </div>
         </Card>
       )}
+
+      {/* Reusable team code — shown only to event leadership */}
+      {isAdmin && (
+        <AdminOnly>
+          <Card className="editorial-accent mb-6">
+            <CardHeader
+              title="Team code"
+              action={
+                <Badge value={codeStatus?.active ? "Active" : "Inactive"} />
+              }
+            />
+            <div className="flex flex-col gap-4 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <p className="text-sm text-stone-700 dark:text-stone-200">
+                  One reusable code for volunteers. Share it in person or on a noticeboard — everyone who uses it joins as a member of this team.
+                </p>
+                <p className="mt-1 text-xs text-stone-500">
+                  {codeStatus?.active
+                    ? "A code is active. Rotating it retires the old one immediately."
+                    : "No active code. Create one to let volunteers join without individual invites."}
+                </p>
+              </div>
+              <div className="flex shrink-0 flex-wrap gap-2">
+                <Button onClick={() => void createCode()} loading={codeBusy}>
+                  <KeyRound className="h-4 w-4" aria-hidden /> {codeStatus?.active ? "Rotate" : "Create"} code
+                </Button>
+                {codeStatus?.active && (
+                  <Button variant="secondary" onClick={() => setCodeRevokeOpen(true)}>
+                    Revoke
+                  </Button>
+                )}
+              </div>
+            </div>
+          </Card>
+        </AdminOnly>
+      )}
+
+      {/* Credits standings */}
+      <Card className="mb-6">
+        <CardHeader
+          title="Credits leaderboard"
+          action={
+            credits?.me?.rank ? (
+              <span className="text-xs text-stone-500">You are #{credits.me.rank} with {credits.me.points} pts</span>
+            ) : undefined
+          }
+        />
+        <div className="divide-y divide-stone-100 dark:divide-stone-800">
+          {(credits?.team ?? []).length === 0 && (
+            <p className="px-5 py-6 text-sm text-stone-500">
+              No credits yet. Finishing a task earns 10 points; accepting a handover earns 5.
+            </p>
+          )}
+          {(credits?.team ?? []).map((entry) => (
+            <div
+              key={entry.user_id}
+              className={`flex items-center gap-4 px-5 py-3 ${entry.user_id === user?.user_id ? "bg-brand-50/60 dark:bg-brand-500/10" : ""}`}
+            >
+              <span className="w-7 shrink-0 text-sm font-semibold tabular-nums text-stone-400">{entry.rank}</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-stone-900 dark:text-stone-100">
+                {entry.name} {entry.user_id === user?.user_id && <span className="text-xs font-normal text-stone-400">(you)</span>}
+              </span>
+              <span className="hidden text-xs text-stone-500 sm:block">
+                {entry.tasks_completed ?? 0} tasks · {entry.handovers_accepted ?? 0} handovers
+              </span>
+              <span className="shrink-0 text-sm font-semibold tabular-nums text-stone-800 dark:text-stone-100">{entry.points} pts</span>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       <div className="mb-4">
         <Tabs<TeamTab>
@@ -658,6 +802,37 @@ export function TeamPage() {
           </div>
         </form>
       </Modal>
+
+      <Modal open={codeOpen} onClose={closeCode} title={codeStatus?.active ? "Your new team code" : "Your team code"}>
+        <div className="space-y-4">
+          <p className="text-sm text-stone-600 dark:text-stone-300">
+            Share this code with volunteers. It works more than once, and is shown here only while this dialog is open.
+          </p>
+          <div className="flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50 px-4 py-3 dark:border-brand-900 dark:bg-brand-950/50">
+            <code className="min-w-0 flex-1 break-all font-mono text-lg font-semibold tracking-[0.18em] text-brand-900 dark:text-brand-200">{generatedCode}</code>
+            <Button variant="secondary" onClick={() => void copyCode()} disabled={codeCopied}>
+              {codeCopied ? <Check className="h-4 w-4" aria-hidden /> : <Copy className="h-4 w-4" aria-hidden />}
+              {codeCopied ? "Copied" : "Copy once"}
+            </Button>
+          </div>
+          <p className="text-xs text-amber-700 dark:text-amber-400">
+            Copy it now — closing this dialog hides the code for good.
+          </p>
+          <div className="flex justify-end">
+            <Button onClick={closeCode}>Done</Button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmDialog
+        open={codeRevokeOpen}
+        onClose={() => setCodeRevokeOpen(false)}
+        onConfirm={() => void revokeCode()}
+        title="Revoke team code?"
+        message="Anyone who has this code will no longer be able to use it to join. Existing members keep their access."
+        confirmLabel="Revoke code"
+        loading={codeBusy}
+      />
 
       <ConfirmDialog
         open={!!removeConfirm}

@@ -82,3 +82,44 @@ def test_missing_id_rejected():
 
     with pytest.raises(ValidationError):
         _validate_ids("teams", [{"team_id": ""}])
+
+
+def test_old_invitations_header_parses():
+    old_header = [
+        "invitation_id", "team_id", "email", "role", "token_hash",
+        "expires_at", "status", "department_id", "department_role",
+    ]
+    content = (
+        ",".join(old_header) + "\n"
+        + "i1,t1,legacy@test.dev,member,sha256hash,2026-01-01T00:00:00+00:00,pending,d1,volunteer\n"
+    )
+    assert parse_csv("invitations", content) == [{
+        "invitation_id": "i1",
+        "team_id": "t1",
+        "email": "legacy@test.dev",
+        "role": "member",
+        "token_hash": "sha256hash",
+        "expires_at": "2026-01-01T00:00:00+00:00",
+        "status": "pending",
+        "department_id": "d1",
+        "department_role": "volunteer",
+        "code_kind": "",
+    }]
+
+
+def test_invitations_header_with_code_kind_round_trips():
+    rows = [{
+        "invitation_id": "i2",
+        "team_id": "t1",
+        "email": "*",
+        "role": "member",
+        "token_hash": "keyed-hash",
+        "expires_at": "",
+        "status": "pending",
+        "department_id": "",
+        "department_role": "volunteer",
+        "code_kind": "team_code",
+    }]
+    content = serialize_rows("invitations", rows)
+    assert content.splitlines()[0] == ",".join(SCHEMAS["invitations"])
+    assert parse_csv("invitations", content) == rows

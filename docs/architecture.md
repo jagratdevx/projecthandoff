@@ -42,7 +42,7 @@ Two scopes:
   `invitations.csv`, `activity.csv`, `team_memberships.csv` → `TeamData/`
 - **Team** — `projects`, `events`, `departments`, `department_members`,
   `department_activity`, `activity_log`, `tasks`, `handovers`, `comments`,
-  `attachments` → `TeamData/{team_id}/`
+  `credits`, `attachments` → `TeamData/{team_id}/`
 
 Beyond the product spec, two pragmatic additions: `credentials.csv`
 (auth decoupled from the public `users` table) and `department_members.csv`
@@ -51,7 +51,9 @@ explicitly excluded from id validation). Departments are event-scoped CSV rows
 with a human-readable Drive folder at `Departments/{name}/` inside the team folder.
 Tasks carry `department_id` directly and restrict assignees to active
 `department_members`. Uploads keep the existing `Projects/{project_id}/files`
-Drive path so no folders are orphaned.
+Drive path so no folders are orphaned. `credits.csv` stores one row per award
+with a deterministic `credit_id` derived from the source task/handover, so
+replayed approvals or patches are harmless.
 
 `team_memberships.csv` is authoritative for per-team role and state
 (`active`/`observer`/`removed`); `users.team_id/role` are mirrors of the current
@@ -83,6 +85,17 @@ FastAPI handles requests concurrently, so the engine enforces correctness with:
    *recoverable* state, not data loss.
 6. **Typed rows** — values cross the boundary as strict strings; CSV round-trip
    is exercised by dedicated serialization tests (newlines, quotes, unicode).
+
+### Credits ledger
+
+Awards are rows in the team-scoped `credits.csv` table, not mutable counters on
+users. Completing a task credits its `assigned_to` member 10 points on the first
+transition to `Completed`; accepting a handover credits the proposed owner 5
+points. Both use a deterministic `credit_id` derived from the source entity, and
+`award_once` skips an insert when that ID already exists — re-approving a status
+request or re-patching a task cannot inflate totals. `GET /api/dashboard/credits`
+aggregates the ledger into a ranked team leaderboard (points, completed tasks,
+accepted handovers), and `GET /api/dashboard` exposes the caller's `my_points`.
 
 ### Atomicity boundaries
 
@@ -146,9 +159,19 @@ human-friendly without collisions.
   cache (invalidated by any users-table write via `invalidate_user_cache`).
 - **Team roles**: `owner` (creator) > `admin` > `coordinator` > `member`.
   Route guards `require_team` (must belong to a team) and `require_roles`.
-- **Invitations**: single-use, 7-day expiry, email-bound (invitee must
-  register with exactly the invited address), stored as SHA-256 hash with a
-  shareable URL `…/join?token=…`.
+- **Invitations**: legacy invite links are single-use, 7-day expiry, email-bound
+  (invitee must register with exactly the invited address), stored as SHA-256
+  hash with a shareable URL `…/join?token=…`.
+- **Team codes**: `POST /api/teams/{id}/team-code` creates a reusable 8-character
+  uppercase code. The code is normalized (trimmed, uppercased, `-`/spaces
+  removed), hashed with HMAC-SHA256 keyed by `PH_SECRET_KEY` (`hash_invite_code`),
+  and stored in `invitations.csv` with `code_kind=team_code`, `email="*"` and no
+  expiry. It is valid until `…/team-code/revoke` marks it revoked; joining as a
+  new user (`register`) or an existing user (`invitations/accept`) uses the same
+  `invite_token` field as legacy links but skips the email match and never
+  consumes the row. `GET /api/invitations/validate` reports `kind=team_code`,
+  `reusable=true`, `email="*"` and the member role — codes cannot grant
+  owner/admin.
 
 ## 5. The handover state machine (headline feature)
 
@@ -182,7 +205,8 @@ Rules enforced server-side:
 - One open handover per task (`pending`/`clarification_requested`).
 - Every action posts a human-readable comment on the task and an activity log
   entry — the structured record is never hidden in an admin screen.
-- `accept` reassigns the task, bumps `version`, stamps `accepted_at`.
+- `accept` reassigns the task, bumps `version`, stamps `accepted_at`, and awards
+  the proposed owner 5 credits with a deterministic handover-scoped ID.
 - Handover history and the structured record stay queryable from the task
   detail page.
 
@@ -198,6 +222,11 @@ Rules enforced server-side:
   background polling (`useResource`), paused while the tab is hidden.
 - **State**: no global data store; `AuthContext` holds the session, pages own
   their data via `useResource`. Toasts via `ToastContext`.
+- **Volunteer-friendly role gating**: the UI hides owner/admin-only controls
+  (invites, team codes, role changes, Drive settings) for members and department
+  volunteers, showing only their tasks, handovers and uploads. This is a UX
+  simplification, not a security boundary: the same FastAPI guards return `403`
+  for direct member mutations.
 - **Design system**: Tailwind with a small component kit (`components/ui.tsx`)
   — buttons, fields, modals, badges, progress bars, skeletons — plus a class
   strategy dark mode (`ph_theme` in localStorage, OS default first).
@@ -207,11 +236,13 @@ Rules enforced server-side:
 
 ## 7. Testing strategy
 
-- **Backend (99 pytest tests)**: CSV serialization round-trips; storage engine
-  behaviour (locks, revision conflicts, retries, backups, corruption
-  recovery); the full API surface through FastAPI's TestClient; Drive client
-  behaviour against a fake Drive service (real `HttpError` semantics, arming
-  flaky/auth-failure faults); OAuth flow logic. No network, no credentials.
+- **Backend pytest suite**: CSV serialization round-trips (including legacy
+  invitation headers and `code_kind`), storage engine behaviour (locks,
+  revision conflicts, retries, backups, corruption recovery); the full API
+  surface through FastAPI's TestClient; team-code hashing/reuse/revocation;
+  credits awards and leaderboard scoping; Drive client behaviour against a fake
+  Drive service (real `HttpError` semantics, arming flaky/auth-failure faults);
+  OAuth flow logic. No network, no credentials.
 - **Frontend**: `tsc --noEmit` under strict flags + production Vite build as
   the CI-style gate.
 - **E2E smoke**: a local-mode backend exercised with real curl flows

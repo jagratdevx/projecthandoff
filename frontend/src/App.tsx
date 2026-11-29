@@ -14,6 +14,7 @@ import { EventDetail } from "./pages/EventDetail";
 import { TeamPage } from "./pages/Team";
 import { Memories } from "./pages/Memories";
 import { ActivityPage } from "./pages/Activity";
+import { Deployments } from "./pages/Deployments";
 import { Settings } from "./pages/Settings";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
@@ -82,6 +83,7 @@ export default function App() {
           <Route path="/team" element={<TeamPage />} />
           <Route path="/memories" element={<RouteErrorBoundary label="Memories"><Memories /></RouteErrorBoundary>} />
           <Route path="/activity" element={<ActivityPage />} />
+          <Route path="/deployments" element={<Deployments />} />
           <Route path="/settings" element={<Settings />} />
         </Route>
 

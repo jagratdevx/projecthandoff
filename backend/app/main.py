@@ -16,6 +16,7 @@ from app.routers import (
     attachments as attachments_router,
     auth as auth_router,
     dashboard as dashboard_router,
+    deployments as deployments_router,
     setup as setup_router,
     departments as departments_router,
     sync as sync_router,
@@ -194,6 +195,7 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
     app.include_router(activity_router.router)
     app.include_router(archive_router.router)
     app.include_router(dashboard_router.router)
+    app.include_router(deployments_router.router)
     app.include_router(sync_router.router)
     app.include_router(setup_router.router)
 

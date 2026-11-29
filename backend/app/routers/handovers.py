@@ -26,6 +26,7 @@ from app.services.activity import (
     log_department_activity,
 )
 from app.services.csvstore import now_iso, new_id
+from app.services.credits import HANDOVER_ACCEPTED_POINTS, award_once
 
 router = APIRouter(prefix="/api/handovers", tags=["handovers"])
 
@@ -292,7 +293,18 @@ async def accept_handover(handover_id: str, user: CurrentUser, db: DbDep) -> dic
         db, team_id, task, user["user_id"],
         f"Accepted the handover from {previous_name} to {proposed_name}.",
     )
-    department_id = handover.get("department_id", "")
+    department_id = handover.get("department_id", "") or task.get("department_id", "")
+    await award_once(
+        db,
+        team_id=team_id,
+        credit_id=f"handover-accept:{handover_id}",
+        user_id=proposed_id,
+        action="handover_accepted",
+        points=HANDOVER_ACCEPTED_POINTS,
+        task_id=handover["task_id"],
+        handover_id=handover_id,
+        department_id=department_id,
+    )
     department = await get_department(db, team_id, department_id) if department_id else None
     accepted_description = f"{user['name']} accepted the handover of “{task['title']}” to {proposed_name}"
     if department:

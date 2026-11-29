@@ -6,11 +6,14 @@ import type { Department, Task } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useMembers } from "../hooks/useMembers";
 import { useDepartmentMembers } from "../hooks/useDepartmentMembers";
+import { useVolunteerMode } from "../hooks/useVolunteerMode";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
+import { AdminOnly } from "../components/AdminOnly";
 import {
   Badge,
   Button,
+  Card,
   EmptyState,
   Field,
   Input,
@@ -23,6 +26,9 @@ import {
 import { formatDate, isOverdue } from "../lib/format";
 
 const TASK_STATUSES = ["All", "Not Started", "In Progress", "Blocked", "Under Review", "Completed"] as const;
+const VOLUNTEER_STATUSES = ["Open", "In Progress", "Under Review", "All"] as const;
+
+type StatusFilter = (typeof TASK_STATUSES)[number] | "Open";
 
 interface TaskForm {
   title: string;
@@ -46,12 +52,11 @@ const EMPTY_TASK: TaskForm = {
 
 export function Tasks() {
   const { user } = useAuth();
-  const canAddTask =
-    ["owner", "admin", "council", "teacher"].includes(user?.role ?? "") ||
-    !!user?.departments?.some((s) => s.role === "coordinator");
+  const volunteer = useVolunteerMode();
   const members = useMembers();
   const toast = useToast();
-  const [statusFilter, setStatusFilter] = useState<(typeof TASK_STATUSES)[number]>("All");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>(volunteer ? "Open" : "All");
+  const [mineOnly, setMineOnly] = useState(volunteer);
   const [assigneeFilter, setAssigneeFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("");
   const [query, setQuery] = useState("");
@@ -62,16 +67,22 @@ export function Tasks() {
 
   const queryPart = useMemo(() => {
     const params = new URLSearchParams();
-    if (statusFilter !== "All") params.set("status", statusFilter);
-    if (assigneeFilter) params.set("assigned_to", assigneeFilter);
-    if (departmentFilter) params.set("department_id", departmentFilter);
+    if (statusFilter !== "All" && statusFilter !== "Open") params.set("status", statusFilter);
+    const assignedTo = volunteer ? (mineOnly ? user?.user_id ?? "" : "") : assigneeFilter;
+    if (assignedTo) params.set("assigned_to", assignedTo);
+    if (!volunteer && departmentFilter) params.set("department_id", departmentFilter);
     if (query.trim()) params.set("q", query.trim());
     const qs = params.toString();
     return `/api/tasks${qs ? `?${qs}` : ""}`;
-  }, [statusFilter, assigneeFilter, departmentFilter, query]);
+  }, [statusFilter, volunteer, mineOnly, user?.user_id, assigneeFilter, departmentFilter, query]);
 
   const { data: tasks, loading, error, reload } = useResource<Task[]>(() => api(queryPart), [queryPart], 15000);
   const { data: departments } = useResource<Department[]>(() => api("/api/departments"), [], 60000);
+  // "Open" spans several backend statuses, so it is applied after the fetch.
+  const visibleTasks = useMemo(
+    () => (statusFilter === "Open" ? (tasks ?? []).filter((task) => task.status !== "Completed") : tasks ?? []),
+    [tasks, statusFilter],
+  );
   const selectedDepartmentId = form.department_id;
   const { members: departmentAssignees } = useDepartmentMembers(selectedDepartmentId || null);
   const assignable = selectedDepartmentId ? departmentAssignees : members;
@@ -106,93 +117,129 @@ export function Tasks() {
     <div>
       <PageHeader
         title="Tasks"
-        subtitle="Everything assigned across the team"
+        subtitle={volunteer ? "Work assigned to you, oldest deadlines first" : "Everything assigned across the team"}
         actions={
-          canAddTask && (
+          <AdminOnly>
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden /> New task
             </Button>
-          )
+          </AdminOnly>
         }
       />
 
       <div className="mb-4 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          {TASK_STATUSES.map((status) => (
-            <button
-              key={status}
-              onClick={() => setStatusFilter(status)}
-              className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
-                statusFilter === status
-                  ? "bg-brand-600 text-white"
-                  : "bg-stone-100 text-stone-600 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300 dark:hover:bg-stone-700"
-              }`}
-            >
-              {status}
-            </button>
-          ))}
+        <div>
+          <p className="eyebrow mb-2">{volunteer ? "Your work" : "Task status"}</p>
+          <div className="flex flex-wrap items-center gap-2">
+            {(volunteer ? VOLUNTEER_STATUSES : TASK_STATUSES).map((status) => (
+              <button
+                key={status}
+                onClick={() => setStatusFilter(status)}
+                aria-pressed={statusFilter === status}
+                className={`rounded-full px-3 py-1.5 text-xs font-medium transition ${
+                  statusFilter === status
+                    ? "bg-brand-600 text-white"
+                    : "bg-stone-100 text-stone-600 hover:bg-stone-200 dark:bg-stone-800 dark:text-stone-300 dark:hover:bg-stone-700"
+                }`}
+              >
+                {status}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Select
-            value={assigneeFilter}
-            onChange={(e) => setAssigneeFilter(e.target.value)}
-            className="w-full sm:w-auto sm:max-w-[200px]"
-            aria-label="Filter by assignee"
-          >
-            <option value="">Everyone</option>
-            <option value={user?.user_id ?? ""}>Assigned to me</option>
-            {members
-              .filter((m) => m.user_id !== user?.user_id)
-              .map((m) => (
-                <option key={m.user_id} value={m.user_id}>
-                  {m.name}
+        {volunteer ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-stone-200/60 p-1 ring-1 ring-inset ring-stone-200/70 dark:bg-stone-800/60 dark:ring-stone-700/60" role="group" aria-label="Task scope">
+              <button
+                onClick={() => setMineOnly(true)}
+                aria-pressed={mineOnly}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${mineOnly ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-stone-50" : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"}`}
+              >
+                Assigned to me
+              </button>
+              <button
+                onClick={() => setMineOnly(false)}
+                aria-pressed={!mineOnly}
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${!mineOnly ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-stone-50" : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"}`}
+              >
+                All visible
+              </button>
+            </div>
+            <Input
+              placeholder="Search tasks…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="w-full sm:ml-auto sm:max-w-xs"
+              aria-label="Search tasks"
+            />
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={assigneeFilter}
+              onChange={(e) => setAssigneeFilter(e.target.value)}
+              className="w-full sm:w-auto sm:max-w-[200px]"
+              aria-label="Filter by assignee"
+            >
+              <option value="">Everyone</option>
+              <option value={user?.user_id ?? ""}>Assigned to me</option>
+              {members
+                .filter((m) => m.user_id !== user?.user_id)
+                .map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.name}
+                  </option>
+                ))}
+            </Select>
+            <Select
+              value={departmentFilter}
+              onChange={(e) => setDepartmentFilter(e.target.value)}
+              className="w-full sm:w-auto sm:max-w-[220px]"
+              aria-label="Filter by department"
+            >
+              <option value="">All departments</option>
+              {(departments ?? []).map((d) => (
+                <option key={d.department_id} value={d.department_id}>
+                  {d.name}
                 </option>
               ))}
-          </Select>
-          <Select
-            value={departmentFilter}
-            onChange={(e) => setDepartmentFilter(e.target.value)}
-            className="w-full sm:w-auto sm:max-w-[220px]"
-            aria-label="Filter by department"
-          >
-            <option value="">All departments</option>
-            {(departments ?? []).map((d) => (
-              <option key={d.department_id} value={d.department_id}>
-                {d.name}
-              </option>
-            ))}
-          </Select>
-          <Input
-            placeholder="Search tasks…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="w-full sm:ml-auto sm:max-w-xs"
-            aria-label="Search tasks"
-          />
-        </div>
+            </Select>
+            <Input
+              placeholder="Search tasks…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="w-full sm:ml-auto sm:max-w-xs"
+              aria-label="Search tasks"
+            />
+          </div>
+        )}
       </div>
 
       {loading && !tasks ? (
         <SkeletonList rows={5} />
       ) : error ? (
         <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-      ) : (tasks ?? []).length === 0 ? (
+      ) : visibleTasks.length === 0 ? (
         <EmptyState
           icon={<ListChecks className="h-10 w-10" aria-hidden />}
-          title="No tasks found"
-          description="Try different filters, or create a task to get work moving."
+          title={volunteer ? "No tasks in this view" : "No tasks found"}
+          description={
+            volunteer
+              ? "Try another status, or switch to all visible work."
+              : "Try different filters, or create a task to get work moving."
+          }
           action={
-            canAddTask ? (
+            <AdminOnly>
               <Button onClick={() => setCreateOpen(true)}>
                 <Plus className="h-4 w-4" aria-hidden /> New task
               </Button>
-            ) : undefined
+            </AdminOnly>
           }
         />
       ) : (
-        <div className="card-base overflow-hidden">
+        <Card className={volunteer ? "editorial-accent overflow-hidden" : "overflow-hidden"}>
           <div className="divide-y divide-stone-100 dark:divide-stone-800">
-            {(tasks ?? []).map((task) => {
+            {visibleTasks.map((task) => {
               const assignee = members.find((m) => m.user_id === task.assigned_to)?.name ?? "Unassigned";
               const overdue = isOverdue(task.deadline, task.status);
               return (
@@ -212,10 +259,11 @@ export function Tasks() {
               );
             })}
           </div>
-        </div>
+        </Card>
       )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create task" wide>
+      <AdminOnly>
+        <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create task" wide>
         <form onSubmit={create} className="space-y-4">
           {formError && <p className="text-sm text-red-600 dark:text-red-400">{formError}</p>}
           <Field label="Title">
@@ -274,7 +322,8 @@ export function Tasks() {
             </Button>
           </div>
         </form>
-      </Modal>
+        </Modal>
+      </AdminOnly>
     </div>
   );
 }

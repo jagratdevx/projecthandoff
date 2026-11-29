@@ -4,7 +4,9 @@ import { CalendarDays, Plus } from "lucide-react";
 import { api } from "../api/client";
 import type { Event } from "../api/types";
 import { useResource } from "../hooks/useResource";
+import { useVolunteerMode } from "../hooks/useVolunteerMode";
 import { useToast } from "../state/ToastContext";
+import { AdminOnly } from "../components/AdminOnly";
 import { Badge, Button, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, SkeletonList, Tabs, Textarea } from "../components/ui";
 import { DepartmentsPanel } from "../components/DepartmentsPanel";
 import { formatDate } from "../lib/format";
@@ -14,6 +16,7 @@ type EventsTab = "events" | "departments";
 
 export function Events() {
   const toast = useToast();
+  const volunteer = useVolunteerMode();
   const { data, loading, error, reload } = useResource<Event[]>(() => api("/api/events"), [], 15000);
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
@@ -42,11 +45,13 @@ export function Events() {
     <div>
       <PageHeader
         title="Events"
-        subtitle="School events and competitions, organized by department"
+        subtitle={volunteer ? "Find your event and get to work" : "School events and competitions, organized by department"}
         actions={
-          <Button onClick={() => setCreateOpen(true)}>
-            <Plus className="h-4 w-4" aria-hidden /> New event
-          </Button>
+          <AdminOnly>
+            <Button onClick={() => setCreateOpen(true)}>
+              <Plus className="h-4 w-4" aria-hidden /> New event
+            </Button>
+          </AdminOnly>
         }
       />
 
@@ -54,7 +59,7 @@ export function Events() {
         <Tabs<EventsTab>
           tabs={[
             { id: "events", label: "Events" },
-            { id: "departments", label: "Departments" },
+            ...(volunteer ? [] : [{ id: "departments" as const, label: "Departments" }]),
           ]}
           value={tab}
           onChange={setTab}
@@ -63,6 +68,10 @@ export function Events() {
 
       {tab === "events" && (
         <>
+          <div className="mb-3 flex items-center gap-2">
+            <span className="h-0.5 w-8 rounded-full bg-brand-600" aria-hidden />
+            <p className="eyebrow">{volunteer ? "Find your event" : "Event lineup"}</p>
+          </div>
           {loading && !data ? (
             <SkeletonList rows={3} />
           ) : error ? (
@@ -70,18 +79,28 @@ export function Events() {
           ) : (data ?? []).length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="h-10 w-10" aria-hidden />}
-              title="No events planned yet"
-              description="Create your first event — a science fair, sports day, or competition — and organize it into departments."
+              title={volunteer ? "No events to show" : "No events planned yet"}
+              description={
+                volunteer
+                  ? "When an organizer adds an event, it will appear here."
+                  : "Create your first event — a science fair, sports day, or competition — and organize it into departments."
+              }
               action={
-                <Button onClick={() => setCreateOpen(true)}>
-                  <Plus className="h-4 w-4" aria-hidden /> New event
-                </Button>
+                <AdminOnly>
+                  <Button onClick={() => setCreateOpen(true)}>
+                    <Plus className="h-4 w-4" aria-hidden /> New event
+                  </Button>
+                </AdminOnly>
               }
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
               {(data ?? []).map((event) => (
-                <Link key={event.event_id} to={`/events/${event.event_id}`} className="card-base block p-5 transition hover:border-brand-300 dark:hover:border-brand-700">
+                <Link
+                  key={event.event_id}
+                  to={`/events/${event.event_id}`}
+                  className={`card-base block p-5 transition hover:border-brand-300 dark:hover:border-brand-700 ${event.status === "Active" ? "editorial-accent" : ""}`}
+                >
                   <div className="flex items-start justify-between gap-3">
                     <p className="font-medium text-stone-900 dark:text-stone-50">{event.name}</p>
                     <Badge value={event.status} />
@@ -99,9 +118,14 @@ export function Events() {
         </>
       )}
 
-      {tab === "departments" && <DepartmentsPanel />}
+      {!volunteer && tab === "departments" && (
+        <AdminOnly>
+          <DepartmentsPanel />
+        </AdminOnly>
+      )}
 
-      <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create event">
+      <AdminOnly>
+        <Modal open={createOpen} onClose={() => setCreateOpen(false)} title="Create event">
         <form onSubmit={create} className="space-y-4">
           {formError && <p className="text-sm text-red-600 dark:text-red-400">{formError}</p>}
           <Field label="Name">
@@ -134,7 +158,8 @@ export function Events() {
             </Button>
           </div>
         </form>
-      </Modal>
+        </Modal>
+      </AdminOnly>
     </div>
   );
 }

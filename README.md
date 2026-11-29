@@ -27,7 +27,9 @@ Most apps put your data in someone else's database and give you an export button
 
 ## Features
 
-- **Accounts & teams** — register, log in, create a team, invite members via single-use 7-day invite links (email must match on registration), role management (owner / admin / coordinator / member).
+- **Accounts & teams** — register, log in, create a team, invite members via single-use 7-day invite links (email must match on registration), or share a reusable team code; role management (owner / admin / coordinator / member).
+- **Join with a team code** — owners/admins generate a reusable 8-character uppercase code. Volunteers register or accept it from an existing account with no email match; the code stays valid until revoked and is stored as a keyed hash, never plain text.
+- **Credits** — a team ledger awards 10 points to a task's assignee on first completion and 5 points to a proposed owner when they accept a handover; deterministic IDs prevent double awards. `/api/dashboard/credits` ranks the team, and `my_points` appears on the dashboard.
 - **Departments** — admins create uniquely named groups inside an event from the **Events → Departments** tab. Each one gets a human-readable folder inside the team's Drive folder, so a teacher browsing Drive sees names instead of IDs. Removing a department keeps its folder and files.
 - **Department roles** — invite links carry a coordinator or volunteer role for a specific department, and admins/coordinators can change roles after someone joins. Existing signed-in accounts can accept the same invite directly from the join link.
 - **Event-scoped work** — tasks and handovers belong to events and their departments. Coordinators see and manage their own department; volunteers see only their department's work.
@@ -166,6 +168,10 @@ One club self-hosting its own copy can skip per-team setup entirely: fill `PH_GO
 - Invites are generated on the **Team page** by an owner/admin: pick a role and an email, and you get a link valid for **7 days, single-use**. The invitee must register with *that same email address* — this stops link forwarding from sneaking strangers in.
 - Have a link? Open it, and the **Join** page walks you through registering (or logging in if the email already has an account).
 
+#### Join with a team code
+
+For clubs bringing in lots of volunteers, an owner/admin can generate an **8-character uppercase team code** on the Team page instead of issuing one email-bound link per person. Enter the code on the Join page while registering, or use **Accept invite** if you already have an account. Codes are case/separator insensitive, have **no email match requirement**, and can be used by many people: they stay valid until the owner/admin revokes them. The raw code is never written to CSV — only a keyed hash with `code_kind=team_code` — so a leaked CSV cannot be replayed as a join link. Legacy invite links keep their original one-use, email-bound behaviour.
+
 ### Roles — who can do what
 
 | Role | Can do |
@@ -175,7 +181,9 @@ One club self-hosting its own copy can skip per-team setup entirely: fill `PH_GO
 | **Coordinator** | Everything members can, plus **archive projects** and **delete tasks**. |
 | **Member** | Create and edit projects, create/claim tasks, work the handover flow, comment, upload attachments, create events — the daily-work roles. |
 
-Admins can adjust any member's role (except nobody can create a second owner), and removed members lose Drive folder access automatically.
+Admins can adjust any member's role (except nobody can create a second owner), and removed members lose Drive folder access automatically. A team code always joins someone as a **member** — it cannot grant owner or admin.
+
+**Volunteer-friendly UI.** The interface is gated by role: members and volunteers see only the work they can do (their tasks, handovers, comments and uploads), while admin-only actions such as inviting people, changing roles and managing the Drive folder are hidden from them. The server remains authoritative — calling those endpoints directly still returns `403`, so hiding a button is never the only permission check.
 
 ### Projects
 
@@ -224,6 +232,7 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 ### Dashboard & activity
 
 - **Dashboard**: your open tasks, handovers waiting on you, upcoming and overdue deadlines, team size, recent activity — the morning coffee screen.
+- **Credits**: `my_points` shows your total on the dashboard, and `GET /api/dashboard/credits` returns the ranked team leaderboard. Finishing a task earns its assignee 10 points; accepting a handover earns the proposed owner 5. Re-approving or re-patching the same work never adds a duplicate entry.
 - **Activity**: a complete, reverse-chronological audit trail of the team — every task change, handover step, member join/leave, Drive folder share. Who did what, when. No "wait, who changed this?".
 
 ### Settings
@@ -269,11 +278,11 @@ Any small server works (the app is one process + Drive doing the heavy lifting):
 
 ```bash
 cd ProjectHandoff
-backend/.venv/bin/python -m pytest tests -q     # backend tests
+backend/.venv/bin/python -m pytest tests -q     # full backend suite
 cd frontend && npm run check && npm run build   # typecheck + build
 ```
 
-The suite covers CSV serialization round-trips, the storage engine (concurrency, backups, corruption recovery, read cache), auth, teams/invitations, projects, tasks/comments, the full handover state machine, events/departments, attachments, dashboard/activity, Google Drive client behaviour (via a fake Drive service), team-owned Drive folders, the setup wizard and the OAuth endpoints.
+The suite covers CSV serialization round-trips (including legacy invitation headers and `code_kind`), the storage engine (concurrency, backups, corruption recovery, read cache), auth, team codes, credits/handover awards, teams/invitations, projects, tasks/comments, the full handover state machine, events/departments, attachments, dashboard/activity, Google Drive client behaviour (via a fake Drive service), team-owned Drive folders, the setup wizard and the OAuth endpoints.
 
 ## Project layout
 
@@ -289,6 +298,8 @@ ProjectHandoff/
 │   │   ├── services/
 │   │   │   ├── csvstore.py    # the CSV storage engine (the heart of the app)
 │   │   │   ├── activity.py, uploads.py, drive_link.py
+│   │   │   ├── invite_codes.py  # reusable team codes (hashed at rest)
+│   │   │   └── credits.py       # deterministic points ledger + leaderboard
 │   │   │   └── drive/         # base/local/google_drive backends + factory
 │   │   └── routers/           # auth, setup, teams, projects, tasks, handovers,
 │   │                          # events, attachments, activity, dashboard, sync
@@ -323,7 +334,7 @@ All persistent data is CSV text (RFC-4180, UTF-8, header row, ISO-8601 timestamp
 <team folder>/AppData/                   # private app CSV tables (the app's data)
 │   projects.csv  events.csv  departments.csv  department_members.csv
 │   department_activity.csv  activity_log.csv  tasks.csv  handovers.csv
-│   comments.csv  attachments.csv  task_status_requests.csv
+│   comments.csv  attachments.csv  task_status_requests.csv  credits.csv
 <team folder>/Resources/…                # the only folder members can open in Drive
 <team folder>/Files/…                    # team-level uploads (backend-managed)
 <team folder>/Projects/{project_id}/files/…
@@ -342,6 +353,8 @@ Teams without a linked folder keep their data under `<root>/TeamData/{team_id}/�
 - Passwords: PBKDF2-HMAC-SHA256, 200 000 iterations, per-password salt, constant-time comparison.
 - Tokens: stateless HMAC-signed claims (user, team, role, exp); 401 responses clear the client token and redirect to login.
 - Invitations: stored as SHA-256 hashes; single-use; expire after 7 days; the invitee's email must match the invited address.
+- Team codes: 8-character codes are normalized (uppercase, spaces/hyphens ignored) and stored as HMAC-SHA256 keyed hashes with `code_kind=team_code` and a wildcard email. They are reusable until revoked, grant only the member role, and are accepted through the same validate/register/accept endpoints as invite links.
+- Credits: a team-scoped `credits.csv` ledger uses deterministic per-action IDs, so replayed approvals/patches cannot duplicate awards.
 - Drive scope: each team authorizes with full `https://www.googleapis.com/auth/drive` scope from its own Google account — required so the backend can read/verify the team's folder (which the creator made manually) and manage sharing permissions on the team's behalf. Only each team's `Resources/` folder is shared per-member (writer) when they join and unshared when they're removed. The team root, `AppData/`, `Backups/`, and all CSV tables remain accessible only to the backend/team owner. Team tokens and OAuth clients are stored server-side under `.tokens/teams/{team_id}/` (gitignored) and never logged or exported.
 - OAuth state: signed and verified on the callback; the post-login redirect path is validated to be a local path only.
 - Uploads: extension allow-list, size cap, filename sanitization, non-guessable storage keys.

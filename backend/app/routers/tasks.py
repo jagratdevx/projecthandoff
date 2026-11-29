@@ -14,6 +14,7 @@ from app.services.activity import (
     log_activity,
 )
 from app.services.csvstore import now_iso, new_id
+from app.services.credits import TASK_COMPLETED_POINTS, award_once
 from app.services.departments import (
     can_manage_department,
     can_view_all,
@@ -280,6 +281,8 @@ async def approve_task_status(request_id: str, user: CurrentUser, db: DbDep) -> 
     if not await _reviewer_can_change(db, user, team_id, task):
         raise HTTPException(status_code=403, detail="Only a coordinator or overseer can approve status changes")
 
+    old_status = task.get("status", "")
+
     def apply(rows: list[dict]) -> list[dict]:
         for row in rows:
             if row.get("task_id") == task["task_id"]:
@@ -298,6 +301,17 @@ async def approve_task_status(request_id: str, user: CurrentUser, db: DbDep) -> 
 
     await db.mutate("tasks", apply, team_id)
     await db.mutate("task_status_requests", review, team_id)
+    if request["requested_status"] == "Completed" and old_status != "Completed":
+        await award_once(
+            db,
+            team_id=team_id,
+            credit_id=f"task-complete:{task['task_id']}",
+            user_id=task.get("assigned_to", ""),
+            action="task_completed",
+            points=TASK_COMPLETED_POINTS,
+            task_id=task["task_id"],
+            department_id=await _effective_department(db, team_id, task),
+        )
     await log_activity(
         db, team_id=team_id, project_id=task.get("project_id", ""), task_id=task["task_id"],
         action=ACTION_TASK_STATUS,
@@ -420,7 +434,19 @@ async def update_task(task_id: str, payload: TaskUpdateIn, user: CurrentUser, db
             user_id=user["user_id"],
         )
     tasks = await db.query("tasks", team_id)
-    return next(t for t in tasks if t.get("task_id") == task_id)
+    updated = next(t for t in tasks if t.get("task_id") == task_id)
+    if payload.status == "Completed" and old_status != "Completed":
+        await award_once(
+            db,
+            team_id=team_id,
+            credit_id=f"task-complete:{task_id}",
+            user_id=updated.get("assigned_to", ""),
+            action="task_completed",
+            points=TASK_COMPLETED_POINTS,
+            task_id=task_id,
+            department_id=department_id,
+        )
+    return updated
 
 
 @router.delete("/{task_id}")

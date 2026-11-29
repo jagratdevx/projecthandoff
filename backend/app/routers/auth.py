@@ -8,7 +8,7 @@ from app.deps import CurrentUser, DbDep, SettingsDep, invalidate_user_cache
 from app.schemas.api import (
     AccountResetIn, InviteAcceptIn, LoginIn, PasswordChangeIn, ProfileUpdateIn, RegisterIn,
 )
-from app.security import create_token, hash_password, hash_token, verify_password
+from app.security import create_token, hash_password, verify_password
 from app.services.activity import ACTION_MEMBER_JOINED
 from app.services.csvstore import now_iso, new_id
 from app.services.drive.base import DriveError
@@ -20,6 +20,7 @@ from app.services.memberships import (
     set_current_membership,
 )
 from app.services.departments import add_membership, get_department, memberships_for
+from app.services.invite_codes import resolve_invitation
 
 import logging
 
@@ -52,17 +53,12 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
     team_id, role = "", "member"
     department_id, department_role = "", "volunteer"
     if payload.invite_token:
-        invites = await db.query("invitations")
-        token_hash = hash_token(payload.invite_token.strip())
-        invite = next(
-            (i for i in invites if i.get("token_hash") == token_hash and i.get("status") == "pending"),
-            None,
-        )
-        if invite is None:
+        invite, is_code = await resolve_invitation(db, payload.invite_token, settings)
+        if invite is None or invite.get("status") != "pending":
             raise HTTPException(status_code=400, detail="This invitation is invalid or has already been used")
-        if invite.get("expires_at") and invite["expires_at"] < now_iso():
+        if not is_code and invite.get("expires_at") and invite["expires_at"] < now_iso():
             raise HTTPException(status_code=400, detail="This invitation has expired")
-        if invite.get("email", "").lower() != email:
+        if not is_code and invite.get("email", "").lower() != email:
             raise HTTPException(status_code=400, detail="This invitation was issued for a different email address")
         teams = await db.query("teams")
         team = next((t for t in teams if t.get("team_id") == invite["team_id"] and t.get("status") == "active"), None)
@@ -74,13 +70,14 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
         if department_id and await get_department(db, team_id, department_id) is None:
             raise HTTPException(status_code=400, detail="This invitation points to a department that no longer exists")
 
-        def consume(rows: list[dict]) -> list[dict]:
-            for row in rows:
-                if row.get("invitation_id") == invite["invitation_id"]:
-                    row["status"] = "accepted"
-            return rows
+        if not is_code:
+            def consume(rows: list[dict]) -> list[dict]:
+                for row in rows:
+                    if row.get("invitation_id") == invite["invitation_id"]:
+                        row["status"] = "accepted"
+                return rows
 
-        await db.mutate("invitations", consume)
+            await db.mutate("invitations", consume)
 
     user_id = new_id()
     user = {
@@ -152,20 +149,15 @@ async def login(payload: LoginIn, db: DbDep, settings: SettingsDep) -> dict:
 
 
 @router.post("/invitations/accept")
-async def accept_invitation(payload: InviteAcceptIn, user: CurrentUser, db: DbDep) -> dict:
-    """Let an existing account use a team/department invite link without re-registering."""
+async def accept_invitation(payload: InviteAcceptIn, user: CurrentUser, db: DbDep, settings: SettingsDep) -> dict:
+    """Let an existing account use an invite link or a reusable team code."""
     email = user.get("email", "").lower().strip()
-    token_hash = hash_token(payload.invite_token.strip())
-    invites = await db.query("invitations")
-    invite = next(
-        (i for i in invites if i.get("token_hash") == token_hash and i.get("status") == "pending"),
-        None,
-    )
-    if invite is None:
+    invite, is_code = await resolve_invitation(db, payload.invite_token, settings)
+    if invite is None or invite.get("status") != "pending":
         raise HTTPException(status_code=400, detail="This invitation is invalid or has already been used")
-    if invite.get("expires_at") and invite["expires_at"] < now_iso():
+    if not is_code and invite.get("expires_at") and invite["expires_at"] < now_iso():
         raise HTTPException(status_code=400, detail="This invitation has expired")
-    if invite.get("email", "").lower() != email:
+    if not is_code and invite.get("email", "").lower() != email:
         raise HTTPException(status_code=400, detail="This invitation was issued for a different email address")
 
     team_id = invite["team_id"]
@@ -182,13 +174,20 @@ async def accept_invitation(payload: InviteAcceptIn, user: CurrentUser, db: DbDe
     if department_id and await get_department(db, team_id, department_id) is None:
         raise HTTPException(status_code=400, detail="This invitation points to a department that no longer exists")
 
-    def consume(rows: list[dict]) -> list[dict]:
-        for row in rows:
-            if row.get("invitation_id") == invite["invitation_id"]:
-                row["status"] = "accepted"
-        return rows
+    if is_code and not joining_new_team:
+        # Reusable codes stay valid; accepting again must not add a second membership.
+        if department_id:
+            await add_membership(db, team_id, department_id, user["user_id"], department_role, "")
+        return {"ok": True, "team_id": team_id, "department_id": department_id}
 
-    await db.mutate("invitations", consume)
+    if not is_code:
+        def consume(rows: list[dict]) -> list[dict]:
+            for row in rows:
+                if row.get("invitation_id") == invite["invitation_id"]:
+                    row["status"] = "accepted"
+            return rows
+
+        await db.mutate("invitations", consume)
     if joining_new_team:
         def join_team(rows: list[dict]) -> list[dict]:
             for row in rows:

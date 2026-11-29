@@ -40,6 +40,41 @@ export interface TeamMembership {
   joined_at: string;
 }
 
+/** Standings row returned by GET /api/dashboard/credits. */
+export interface CreditEntry {
+  user_id: string;
+  name: string;
+  points: number;
+  rank: number;
+  tasks_completed?: number;
+  handovers_accepted?: number;
+}
+
+/** Team-level standings, including the signed-in member's leadership position. */
+export type TeamMembershipLeadership = CreditEntry;
+
+/** State of the reusable team invite code for the current event. */
+export interface TeamCodeStatus {
+  active: boolean;
+  status: "none" | "pending" | "revoked" | "expired" | string;
+  invitation_id?: string;
+}
+
+export interface CreditsDashboard {
+  me: CreditEntry;
+  team: TeamMembershipLeadership[];
+  departments: Array<{
+    department_id: string;
+    name: string;
+    points: number;
+    rank: number;
+    member_count: number;
+    tasks_completed: number;
+    handovers_accepted: number;
+    members: CreditEntry[];
+  }>;
+}
+
 /** Archived-team overview returned by GET /api/archive/{team_id}/summary. */
 export interface ArchiveSummary {
   team: Pick<Team, "team_id" | "name" | "description" | "status">;
@@ -245,6 +280,22 @@ export interface Invitation {
   invite_url?: string;
   department_id?: string;
   department_role?: DepartmentRole;
+  /** "team_code" for a reusable code, "invite" for a single-use invitation. */
+  kind?: "team_code" | "invite";
+  reusable?: boolean;
+}
+
+/** Payload returned by GET /api/invitations/validate. */
+export interface InvitationValidation {
+  team_name: string;
+  team_id: string;
+  role: Role | string;
+  email: string;
+  kind?: "team_code" | "invite";
+  reusable?: boolean;
+  department_id?: string;
+  department_name?: string;
+  department_role?: DepartmentRole;
 }
 
 export interface DashboardData {
@@ -255,6 +306,7 @@ export interface DashboardData {
     upcoming_deadlines: number;
     overdue_tasks: number;
     team_size: number;
+    my_points: number;
   };
   projects: Project[];
   my_tasks: Task[];

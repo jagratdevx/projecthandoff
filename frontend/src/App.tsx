@@ -1,9 +1,10 @@
 import { useEffect } from "react";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, Link, useLocation } from "react-router-dom";
 import { useAuth } from "./state/AuthContext";
 import { Layout } from "./components/Layout";
 import { RouteErrorBoundary } from "./components/RouteErrorBoundary";
 import { Spinner } from "./components/ui";
+import { useVolunteerMode } from "./hooks/useVolunteerMode";
 import { Dashboard } from "./pages/Dashboard";
 import { Tasks } from "./pages/Tasks";
 import { TaskDetail } from "./pages/TaskDetail";
@@ -45,6 +46,30 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 /**
+ * Soft gate for organizer-heavy screens. The sidebar hides these links from
+ * volunteers, but deep links stay usable: permissions are enforced by the API,
+ * so a short note is enough to set expectations.
+ */
+function RoleGate({ label, children }: { label: string; children: React.ReactNode }) {
+  const volunteer = useVolunteerMode();
+  return (
+    <>
+      {volunteer && (
+        <div className="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-l-[3px] border-brand-200 bg-brand-50/60 px-4 py-3 text-sm text-brand-900 dark:border-brand-800 dark:bg-brand-500/10 dark:text-brand-100">
+          <span className="min-w-0 flex-1">
+            You’re viewing <strong className="font-semibold">{label}</strong>, an organizer area. Some actions need leadership access.
+          </span>
+          <Link to="/dashboard" className="link-accent">
+            Back to my work
+          </Link>
+        </div>
+      )}
+      {children}
+    </>
+  );
+}
+
+/**
  * Protected layout route: guards every child route and mounts the app chrome.
  * Layout renders <Outlet />, so this is used as a pathless parent route element.
  */
@@ -78,12 +103,12 @@ export default function App() {
           <Route path="/tasks/:id" element={<TaskDetail />} />
           <Route path="/handovers" element={<Handovers />} />
           <Route path="/handovers/:id" element={<HandoverDetail />} />
-          <Route path="/events" element={<Events />} />
-          <Route path="/events/:id" element={<EventDetail />} />
+          <Route path="/events" element={<RoleGate label="Events"><Events /></RoleGate>} />
+          <Route path="/events/:id" element={<RoleGate label="Event details"><EventDetail /></RoleGate>} />
           <Route path="/team" element={<TeamPage />} />
           <Route path="/memories" element={<RouteErrorBoundary label="Memories"><Memories /></RouteErrorBoundary>} />
           <Route path="/activity" element={<ActivityPage />} />
-          <Route path="/deployments" element={<Deployments />} />
+          <Route path="/deployments" element={<RoleGate label="Deployments"><Deployments /></RoleGate>} />
           <Route path="/settings" element={<Settings />} />
         </Route>
 

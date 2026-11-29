@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Cloud, HardDrive, KeyRound, LogOut, Monitor, RefreshCw } from "lucide-react";
+import { AlertTriangle, Cloud, HardDrive, KeyRound, LogOut, Monitor, RefreshCw, Ticket } from "lucide-react";
 import { api } from "../api/client";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 import { useTheme } from "../hooks/useTheme";
+import { AdminOnly } from "../components/AdminOnly";
 import { Link, useNavigate } from "react-router-dom";
-import { Button, Card, CardHeader, Field, Input, Modal, PageHeader } from "../components/ui";import { formatTime } from "../lib/format";
+import { Button, Card, CardHeader, ErrorNote, Field, Input, Modal, PageHeader } from "../components/ui";
+import { formatTime } from "../lib/format";
 
 interface DriveStatus {
   storage_mode: string;
@@ -33,6 +35,9 @@ export function Settings() {
   const [resetOpen, setResetOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState("");
   const [resetting, setResetting] = useState(false);
+  const [inviteCode, setInviteCode] = useState("");
+  const [joiningByCode, setJoiningByCode] = useState(false);
+  const [codeError, setCodeError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,6 +80,27 @@ export function Settings() {
       toast.push("error", err instanceof Error ? err.message : "Password change failed");
     } finally {
       setSavingPassword(false);
+    }
+  };
+
+  const acceptInviteCode = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const value = inviteCode.trim();
+    if (!value) return;
+    setJoiningByCode(true);
+    setCodeError(null);
+    try {
+      await api("/api/auth/invitations/accept", {
+        method: "POST",
+        body: { invite_token: value.toUpperCase() },
+      });
+      await refresh();
+      setInviteCode("");
+      toast.push("success", "Invite code accepted");
+    } catch (err) {
+      setCodeError(err instanceof Error ? err.message : "Could not use that code");
+    } finally {
+      setJoiningByCode(false);
     }
   };
 
@@ -134,6 +160,32 @@ export function Settings() {
               Save profile
             </Button>
           </div>
+        </form>
+      </Card>
+
+      {/* Invite code — works while signed in and for returning volunteers */}
+      <Card className="editorial-accent mb-6">
+        <CardHeader title="Use an invite code" />
+        <form onSubmit={acceptInviteCode} className="space-y-3 p-5">
+          <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
+            Have a code from an organizer? Enter it to join that team without a new invitation link.
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Input
+              required
+              value={inviteCode}
+              onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+              placeholder="e.g. K7Q2M4TD"
+              autoCapitalize="characters"
+              spellCheck={false}
+              aria-label="Team invite code"
+              className="font-mono uppercase tracking-[0.18em]"
+            />
+            <Button type="submit" loading={joiningByCode} variant="secondary" className="shrink-0">
+              <Ticket className="h-4 w-4" aria-hidden /> Use code
+            </Button>
+          </div>
+          {codeError && <ErrorNote message={codeError} />}
         </form>
       </Card>
 
@@ -215,7 +267,8 @@ export function Settings() {
               )}
 
               {isDriveMode && (
-                <div className="flex flex-col items-start gap-3 rounded-lg border border-stone-200 px-3.5 py-3 dark:border-stone-800 sm:flex-row sm:items-center sm:justify-between">
+                <AdminOnly>
+                  <div className="flex flex-col items-start gap-3 rounded-lg border border-stone-200 px-3.5 py-3 dark:border-stone-800 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 text-sm">
                     <p className="font-medium text-stone-900 dark:text-stone-100">
                       Drive authorization: {drive?.authorized ? "connected" : "not connected"}
@@ -232,7 +285,8 @@ export function Settings() {
                       <RefreshCw className="h-4 w-4" aria-hidden /> Authorize Google Drive
                     </Button>
                   )}
-                </div>
+                  </div>
+                </AdminOnly>
               )}
 
               <div className="rounded-lg border border-stone-200 px-3.5 py-3 text-xs text-stone-500 dark:border-stone-800">

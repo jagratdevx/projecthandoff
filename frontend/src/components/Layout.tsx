@@ -21,30 +21,49 @@ import type { Handover } from "../api/types";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 import { useTheme } from "../hooks/useTheme";
+import { useVolunteerMode } from "../hooks/useVolunteerMode";
 import { Avatar, Badge, Select } from "./ui";
 import { SyncIndicator } from "./SyncIndicator";
 
-const NAV_ITEMS = [
-  { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { to: "/tasks", label: "Tasks", icon: ListChecks },
+interface NavItem {
+  to: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  badge?: boolean;
+  leadership?: boolean;
+}
+
+const MY_WORK_NAV: NavItem[] = [
+  { to: "/dashboard", label: "Home", icon: LayoutDashboard },
+  { to: "/tasks", label: "My tasks", icon: ListChecks },
   { to: "/handovers", label: "Handovers", icon: ArrowLeftRight, badge: true },
-  { to: "/events", label: "Events", icon: CalendarDays },
   { to: "/team", label: "Team", icon: Users },
-  { to: "/memories", label: "Memories", icon: Archive },
+];
+
+const MORE_NAV: NavItem[] = [
   { to: "/activity", label: "Activity", icon: History },
-  { to: "/deployments", label: "Deployments", icon: Rocket },
+  { to: "/memories", label: "Memories", icon: Archive },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
+  { to: "/events", label: "Events", icon: CalendarDays, leadership: true },
+  { to: "/deployments", label: "Deployments", icon: Rocket, leadership: true },
 ];
 
 export function Layout() {
   const { user, team, departments, teams, switchTeam, logout } = useAuth();
   const toast = useToast();
   const { theme, toggle } = useTheme();
+  const volunteerMode = useVolunteerMode();
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [handoverCount, setHandoverCount] = useState(0);
   const [switching, setSwitching] = useState(false);
+
+  // Leadership links are hidden from the volunteer workspace; deep links still work.
+  const navGroups = [
+    { label: "My work", items: MY_WORK_NAV },
+    { label: "More", items: MORE_NAV.filter((item) => !item.leadership || !volunteerMode) },
+  ];
 
   const activeTeams = teams.filter((item) => item.state !== "removed" && item.status === "active");
   const memories = teams.filter((item) => item.state !== "removed" && item.status !== "active");
@@ -127,30 +146,32 @@ export function Layout() {
         </div>
       </div>
       <nav className="min-h-0 flex-1 overflow-y-auto px-3 pb-3" aria-label="Main navigation">
-        <p className="eyebrow px-3 pb-2">Workspace</p>
-        <div className="space-y-0.5">
-          {NAV_ITEMS.map(({ to, label, icon: Icon, badge }) => (
-            <NavLink
-              key={to}
-              to={to}
-              className={({ isActive }) =>
-                `flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${
-                  isActive
-                    ? "bg-stone-900 text-white shadow-sm dark:bg-stone-100 dark:text-stone-900"
-                    : "text-stone-600 hover:bg-stone-200/50 hover:text-stone-900 dark:text-stone-400 dark:hover:bg-stone-800 dark:hover:text-stone-100"
-                }`
-              }
-            >
-              <Icon className="h-[18px] w-[18px]" aria-hidden />
-              <span className="flex-1">{label}</span>
-              {badge && handoverCount > 0 && (
-                <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white">
-                  {handoverCount}
-                </span>
-              )}
-            </NavLink>
-          ))}
-        </div>
+        {navGroups.map((group, groupIndex) => (
+          <div key={group.label} className={groupIndex > 0 ? "mt-5" : ""}>
+            <p className="nav-section-label">{group.label}</p>
+            <div className="space-y-1">
+              {group.items.map(({ to, label, icon: Icon, badge }) => (
+                <NavLink
+                  key={to}
+                  to={to}
+                  className={({ isActive }) =>
+                    `nav-item focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70 focus-visible:ring-offset-2 focus-visible:ring-offset-[#efede8] dark:focus-visible:ring-offset-stone-900 ${
+                      isActive ? "nav-item-active" : "nav-item-idle"
+                    }`
+                  }
+                >
+                  <Icon className="h-[18px] w-[18px]" aria-hidden />
+                  <span className="flex-1">{label}</span>
+                  {badge && handoverCount > 0 && (
+                    <span className="rounded-full bg-brand-600 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-white ring-1 ring-inset ring-white/20">
+                      {handoverCount}
+                    </span>
+                  )}
+                </NavLink>
+              ))}
+            </div>
+          </div>
+        ))}
       </nav>
       <div className="border-t border-stone-200/80 p-3 dark:border-stone-800/80">
         <div className="flex items-center gap-2.5 rounded-xl px-2 py-2">

@@ -36,6 +36,20 @@ def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+def normalize_invite_code(code: str) -> str:
+    """Normalize the short human-readable join code."""
+    return "".join(ch for ch in code.strip().upper() if ch not in "- ")
+
+
+def hash_invite_code(code: str, secret_key: str) -> str:
+    """Keyed hash for short codes; unlike long tokens, 8 chars must not be offline-guessable."""
+    return hmac.new(
+        secret_key.encode("utf-8"),
+        normalize_invite_code(code).encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+
+
 # ---------------------------------------------------------------------------
 # Stateless signed session tokens (HMAC-SHA256, no third-party JWT dependency)
 # ---------------------------------------------------------------------------

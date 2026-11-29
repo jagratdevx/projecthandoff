@@ -57,6 +57,10 @@ class Settings(BaseSettings):
     # Backups
     backup_retention: int = 20
 
+    # Deployment history (written by the host's updater, outside the repo)
+    deployments_file: str = ""
+    deployments_repo_url: str = "https://github.com/jagratdevx/projecthandoff"
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024

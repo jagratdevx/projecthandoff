@@ -52,7 +52,7 @@ Most apps put your data in someone else's database and give you an export button
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, React Router, lucide-react |
 | Backend | Python 3.14, FastAPI, Pydantic / pydantic-settings, google-api-python-client |
 | Storage | Google Drive (each team's own account) — CSV data tables + upload folders. Optional single-organizer "host" mode and an explicit local-mode fallback for development. |
-| Tests | pytest (backend, 117 tests), `tsc --noEmit` + production Vite build (frontend) |
+| Tests | pytest (backend), `tsc --noEmit` + production Vite build (frontend) |
 
 ---
 
@@ -269,7 +269,7 @@ Any small server works (the app is one process + Drive doing the heavy lifting):
 
 ```bash
 cd ProjectHandoff
-backend/.venv/bin/python -m pytest tests -q     # 117 tests
+backend/.venv/bin/python -m pytest tests -q     # backend tests
 cd frontend && npm run check && npm run build   # typecheck + build
 ```
 
@@ -292,14 +292,14 @@ ProjectHandoff/
 │   │   │   └── drive/         # base/local/google_drive backends + factory
 │   │   └── routers/           # auth, setup, teams, projects, tasks, handovers,
 │   │                          # events, attachments, activity, dashboard, sync
-│   ├── tests/                 # 117 pytest tests (fake Drive, no network)
+│   ├── tests/                 # pytest tests (fake Drive, no network)
 │   └── requirements.txt
 ├── frontend/
 │   └── src/
 │       ├── api/               # typed client, sync bus, request priority, TS models
 │       ├── components/        # UI kit, layout shell, sync indicator
 │       ├── hooks/, lib/, state/
-│       └── pages/             # 16 screens incl. setup wizard and handover inbox/outbox
+│       └── pages/             # screens incl. setup wizard and handover inbox/outbox
 ├── docs/architecture.md       # how the system fits together
 └── scripts/push.sh            # stage/commit/push only ProjectHandoff paths
 ```

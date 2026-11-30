@@ -7,6 +7,7 @@ import { Spinner } from "./components/ui";
 import { useVolunteerMode } from "./hooks/useVolunteerMode";
 import { Dashboard } from "./pages/Dashboard";
 import { Tasks } from "./pages/Tasks";
+import { Gigs } from "./pages/Gigs";
 import { TaskDetail } from "./pages/TaskDetail";
 import { Handovers } from "./pages/Handovers";
 import { HandoverDetail } from "./pages/HandoverDetail";
@@ -101,6 +102,7 @@ export default function App() {
           <Route path="/dashboard" element={<Dashboard />} />
           <Route path="/tasks" element={<Tasks />} />
           <Route path="/tasks/:id" element={<TaskDetail />} />
+          <Route path="/gigs" element={<Gigs />} />
           <Route path="/handovers" element={<Handovers />} />
           <Route path="/handovers/:id" element={<HandoverDetail />} />
           <Route path="/events" element={<RoleGate label="Events"><Events /></RoleGate>} />

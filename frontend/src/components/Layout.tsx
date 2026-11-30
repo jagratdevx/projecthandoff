@@ -3,6 +3,7 @@ import { NavLink, Link, Outlet, useLocation, useNavigate } from "react-router-do
 import {
   Archive,
   ArrowLeftRight,
+  Briefcase,
   CalendarDays,
   History,
   LayoutDashboard,
@@ -36,6 +37,7 @@ interface NavItem {
 const MY_WORK_NAV: NavItem[] = [
   { to: "/dashboard", label: "Home", icon: LayoutDashboard },
   { to: "/tasks", label: "My tasks", icon: ListChecks },
+  { to: "/gigs", label: "Gigs", icon: Briefcase },
   { to: "/handovers", label: "Handovers", icon: ArrowLeftRight, badge: true },
   { to: "/team", label: "Team", icon: Users },
 ];

@@ -5,6 +5,7 @@ export type Priority = "Low" | "Medium" | "High" | "Critical";
 export type ProjectStatus = "Planning" | "Active" | "On Hold" | "Completed" | "Archived";
 export type EventStatus = "Planning" | "Active" | "Completed" | "Cancelled";
 export type HandoverStatus = "pending" | "clarification_requested" | "accepted" | "rejected" | "cancelled";
+export type GigStatus = "open" | "claimed" | "submitted" | "approved" | "reopened";
 
 export interface User {
   user_id: string;
@@ -107,6 +108,43 @@ export interface TeamDriveStatus {
   via_host?: boolean;
   account: string | null;
   folder: { id: string; url: string } | null;
+}
+
+/** A small, self-contained piece of volunteer work that anyone can claim. */
+export interface Gig {
+  gig_id: string;
+  title: string;
+  description: string;
+  requirements: string;
+  points: number;
+  status: GigStatus;
+  created_by: string;
+  claimed_by: string | null;
+  claimed_at: string | null;
+  submitted_at: string | null;
+  approved_by: string | null;
+  approved_at: string | null;
+  department_id: string | null;
+  created_at: string;
+  /** Optional enriched display names, when the backend provides them. */
+  created_by_name?: string;
+  claimed_by_name?: string;
+  approved_by_name?: string;
+  department_name?: string;
+}
+
+export interface GigCreateRequest {
+  title: string;
+  description: string;
+  requirements: string;
+  points: number;
+  department_id?: string;
+}
+
+export interface AwardCreditsRequest {
+  user_id: string;
+  points: number;
+  reason: string;
 }
 
 export interface Project {

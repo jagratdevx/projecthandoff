@@ -218,6 +218,44 @@ class CommentIn(BaseModel):
     comment: str = Field(min_length=1, max_length=4000)
 
 
+# ----------------------------- gigs -----------------------------
+
+class GigCreateIn(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=4000)
+    requirements: str = Field(default="", max_length=4000)
+    points: int = Field(ge=1, le=100)
+    department_id: str = ""
+
+    @field_validator("title", "description", "requirements", "department_id")
+    @classmethod
+    def strip(cls, v: str) -> str:
+        return v.strip()
+
+
+# ----------------------------- credits -----------------------------
+
+class ExceptionalAwardIn(BaseModel):
+    """A manual, exceptional-work credit award granted by a coordinator."""
+
+    user_id: str = Field(min_length=1)
+    points: int = Field(ge=1, le=100)
+    reason: str = Field(min_length=1, max_length=500)
+    department_id: str = ""
+
+    @field_validator("user_id", "reason")
+    @classmethod
+    def strip(cls, v: str) -> str:
+        return v.strip()
+
+    @field_validator("reason")
+    @classmethod
+    def reason_not_blank(cls, v: str) -> str:
+        if not v:
+            raise ValueError("A reason is required for an exceptional award")
+        return v
+
+
 # ----------------------------- handovers -----------------------------
 
 class HandoverCreateIn(BaseModel):

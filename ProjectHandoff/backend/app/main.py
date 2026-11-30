@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from uuid import uuid4
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -176,6 +177,19 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
         return JSONResponse(
             status_code=422,
             content={"detail": f"Invalid {location}: {first.get('msg', 'validation failed')}"},
+        )
+
+    @app.exception_handler(Exception)
+    async def _unhandled(request: Request, exc: Exception) -> JSONResponse:
+        error_id = uuid4().hex[:12]
+        logger.exception(
+            "Unhandled %s on %s %s [error_id=%s]",
+            type(exc).__name__, request.method, request.url.path, error_id,
+        )
+        detail = f"{type(exc).__name__}: {exc}".strip() or "Unexpected server error"
+        return JSONResponse(
+            status_code=500,
+            content={"detail": detail, "error_id": error_id},
         )
 
     # ------------------------------------------------------------------ #

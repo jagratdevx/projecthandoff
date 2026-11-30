@@ -21,6 +21,7 @@ import {
   PageHeader,
   Select,
   SkeletonList,
+  Tabs,
   Textarea,
 } from "../components/ui";
 import { formatDate, isOverdue } from "../lib/format";
@@ -29,6 +30,7 @@ const TASK_STATUSES = ["All", "Not Started", "In Progress", "Blocked", "Under Re
 const VOLUNTEER_STATUSES = ["Open", "In Progress", "Under Review", "All"] as const;
 
 type StatusFilter = (typeof TASK_STATUSES)[number] | "Open";
+type ScopeTab = "mine" | "all";
 
 interface TaskForm {
   title: string;
@@ -149,21 +151,15 @@ export function Tasks() {
         </div>
         {volunteer ? (
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-stone-200/60 p-1 ring-1 ring-inset ring-stone-200/70 dark:bg-stone-800/60 dark:ring-stone-700/60" role="group" aria-label="Task scope">
-              <button
-                onClick={() => setMineOnly(true)}
-                aria-pressed={mineOnly}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${mineOnly ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-stone-50" : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"}`}
-              >
-                Assigned to me
-              </button>
-              <button
-                onClick={() => setMineOnly(false)}
-                aria-pressed={!mineOnly}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${!mineOnly ? "bg-white text-stone-900 shadow-sm dark:bg-stone-700 dark:text-stone-50" : "text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200"}`}
-              >
-                All visible
-              </button>
+            <div role="group" aria-label="Task scope">
+              <Tabs<ScopeTab>
+                tabs={[
+                  { id: "mine", label: "Assigned to me" },
+                  { id: "all", label: "All visible" },
+                ]}
+                value={mineOnly ? "mine" : "all"}
+                onChange={(tab) => setMineOnly(tab === "mine")}
+              />
             </div>
             <Input
               placeholder="Search tasks…"

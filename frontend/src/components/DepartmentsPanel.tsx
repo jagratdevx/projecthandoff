@@ -3,6 +3,7 @@ import { ExternalLink, Plus, Trash2, Users } from "lucide-react";
 import { api } from "../api/client";
 import type { Department, DepartmentMember, DepartmentRole, Event, Invitation } from "../api/types";
 import { useResource } from "../hooks/useResource";
+import { useDepartmentMembers } from "../hooks/useDepartmentMembers";
 import { useMembers } from "../hooks/useMembers";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
@@ -53,14 +54,7 @@ export function DepartmentsPanel() {
   const [invite, setInvite] = useState<Invitation | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
-  const { data: managedMembers, reload: reloadMembers } = useResource<DepartmentMember[]>(
-    () =>
-      manageFor && teamId
-        ? api(`/api/teams/${teamId}/departments/${manageFor.department_id}/members`)
-        : Promise.resolve([]),
-    [teamId, manageFor?.department_id],
-    0,
-  );
+  const { members: managedMembers, reload: reloadMembers } = useDepartmentMembers(manageFor?.department_id);
 
   const refreshAll = async () => {
     await Promise.all([reload(), refresh()]);

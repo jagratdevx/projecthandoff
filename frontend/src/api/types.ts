@@ -75,6 +75,13 @@ export interface CreditsDashboard {
   }>;
 }
 
+/** Shared zero state used when no team is selected. Import as a value, not a type. */
+export const EMPTY_CREDITS: CreditsDashboard = {
+  me: { user_id: "", name: "", points: 0, rank: 0 },
+  team: [],
+  departments: [],
+};
+
 /** Archived-team overview returned by GET /api/archive/{team_id}/summary. */
 export interface ArchiveSummary {
   team: Pick<Team, "team_id" | "name" | "description" | "status">;

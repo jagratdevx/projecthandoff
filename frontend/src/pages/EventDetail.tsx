@@ -55,8 +55,10 @@ export function EventDetail() {
   if (error || !data) return <p className="text-sm text-red-600 dark:text-red-400">{error ?? "Event not found"}</p>;
 
   const { event, departments, tasks, progress, members } = data;
+  const activeDepartments = departments.filter((d) => d.status === "Active");
   const nameOf = (userId: string) => members.find((m) => m.user_id === userId)?.name ?? "Unknown";
   const canManage = user?.role === "owner" || user?.role === "admin" || event.owner_id === user?.user_id;
+  const reportError = (err: unknown, fallback: string) => toast.push("error", err instanceof Error ? err.message : fallback);
 
   const createDepartment = async (formEvent: React.FormEvent) => {
     formEvent.preventDefault();
@@ -71,7 +73,7 @@ export function EventDetail() {
       setDeptForm({ name: "", description: "", coordinator_id: "" });
       void reload();
     } catch (err) {
-      toast.push("error", err instanceof Error ? err.message : "Failed to create department");
+      reportError(err, "Failed to create department");
     } finally {
       setSaving(false);
     }
@@ -95,7 +97,7 @@ export function EventDetail() {
       setTaskForm({ title: "", description: "", department_id: "", assigned_to: "", deadline: "", priority: "Medium" });
       void reload();
     } catch (err) {
-      toast.push("error", err instanceof Error ? err.message : "Failed to create task");
+      reportError(err, "Failed to create task");
     } finally {
       setSaving(false);
     }
@@ -107,7 +109,7 @@ export function EventDetail() {
       toast.push("success", "Member added to department");
       void reload();
     } catch (err) {
-      toast.push("error", err instanceof Error ? err.message : "Failed to add member");
+      reportError(err, "Failed to add member");
     }
   };
 
@@ -117,7 +119,7 @@ export function EventDetail() {
       toast.push("success", "Member removed");
       void reload();
     } catch (err) {
-      toast.push("error", err instanceof Error ? err.message : "Failed to remove member");
+      reportError(err, "Failed to remove member");
     }
   };
 
@@ -128,7 +130,7 @@ export function EventDetail() {
       setRemoveTaskConfirm(null);
       void reload();
     } catch (err) {
-      toast.push("error", err instanceof Error ? err.message : "Delete failed");
+      reportError(err, "Delete failed");
     }
   };
 
@@ -158,7 +160,7 @@ export function EventDetail() {
         </Card>
         <Card className="p-4">
           <p className="text-xs text-stone-500">Departments</p>
-          <p className="mt-1 text-sm font-medium">{departments.filter((d) => d.status === "Active").length}</p>
+          <p className="mt-1 text-sm font-medium">{activeDepartments.length}</p>
         </Card>
         <Card className="p-4">
           <p className="text-xs text-stone-500">Overall progress</p>
@@ -321,7 +323,7 @@ export function EventDetail() {
             <Field label="Department">
               <Select value={taskForm.department_id} onChange={(e) => setTaskForm({ ...taskForm, department_id: e.target.value })}>
                 <option value="">Whole event</option>
-                {departments.filter((d) => d.status === "Active").map((d) => (
+                {activeDepartments.map((d) => (
                   <option key={d.department_id} value={d.department_id}>
                     {d.name}
                   </option>

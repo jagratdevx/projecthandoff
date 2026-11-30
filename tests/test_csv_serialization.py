@@ -107,6 +107,31 @@ def test_old_invitations_header_parses():
     }]
 
 
+def test_subteam_era_headers_map_to_department_columns():
+    invite_header = [
+        "invitation_id", "team_id", "email", "role", "token_hash",
+        "expires_at", "status", "subteam_id", "subteam_role",
+    ]
+    invite_csv = (
+        ",".join(invite_header) + "\n"
+        + "i1,t1,legacy@test.dev,member,sha256hash,2026-01-01T00:00:00+00:00,pending,d1,volunteer\n"
+    )
+    invite = parse_csv("invitations", invite_csv)[0]
+    assert invite["department_id"] == "d1"
+    assert invite["department_role"] == "volunteer"
+    assert invite["code_kind"] == ""
+
+    task_header = SCHEMAS["tasks"] + ["subteam_id"]
+    task_values = ["" for _ in SCHEMAS["tasks"]] + ["stale-subteam"]
+    task_values[0] = "task1"
+    task_values[4] = "Legacy task"
+    task_csv = ",".join(task_header) + "\n" + ",".join(task_values) + "\n"
+    task = parse_csv("tasks", task_csv)[0]
+    assert task["task_id"] == "task1"
+    assert task["title"] == "Legacy task"
+    assert "subteam_id" not in task
+
+
 def test_invitations_header_with_code_kind_round_trips():
     rows = [{
         "invitation_id": "i2",

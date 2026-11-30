@@ -1,4 +1,3 @@
-import { useEffect, useState } from "react";
 import type { Team, TeamMembership, User } from "./types";
 
 const TOKEN_KEY = "ph_token";
@@ -297,30 +296,4 @@ export function completeTeam(
   force = false,
 ): Promise<{ ok: boolean; already_archived: boolean; drive_failures: string[] }> {
   return api(`/api/teams/${encodeURIComponent(teamId)}/complete`, { method: "POST", body: { force } });
-}
-
-export function useMe(): { user: User | null; team: Team | null; loading: boolean } {
-  const [state, setState] = useState<{ user: User | null; team: Team | null; loading: boolean }>({
-    user: null,
-    team: null,
-    loading: true,
-  });
-  useEffect(() => {
-    let cancelled = false;
-    if (!getToken()) {
-      setState({ user: null, team: null, loading: false });
-      return;
-    }
-    fetchMe()
-      .then((data) => {
-        if (!cancelled) setState({ user: data.user, team: data.team, loading: false });
-      })
-      .catch(() => {
-        if (!cancelled) setState({ user: null, team: null, loading: false });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-  return state;
 }

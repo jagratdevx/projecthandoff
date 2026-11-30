@@ -23,6 +23,7 @@ export function Events() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [tab, setTab] = useState<EventsTab>("events");
+  const events = data ?? [];
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -76,7 +77,7 @@ export function Events() {
             <SkeletonList rows={3} />
           ) : error ? (
             <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
-          ) : (data ?? []).length === 0 ? (
+          ) : events.length === 0 ? (
             <EmptyState
               icon={<CalendarDays className="h-10 w-10" aria-hidden />}
               title={volunteer ? "No events to show" : "No events planned yet"}
@@ -95,7 +96,7 @@ export function Events() {
             />
           ) : (
             <div className="grid gap-4 sm:grid-cols-2">
-              {(data ?? []).map((event) => (
+              {events.map((event) => (
                 <Link
                   key={event.event_id}
                   to={`/events/${event.event_id}`}

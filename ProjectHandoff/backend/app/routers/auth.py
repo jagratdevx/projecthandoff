@@ -258,20 +258,26 @@ async def reset_account(payload: AccountResetIn, user: CurrentUser, db: DbDep) -
 
 @router.get("/me")
 async def me(user: CurrentUser, db: DbDep) -> dict:
-    team = None
-    departments = []
-    if user.get("team_id"):
-        teams = await db.query("teams")
-        team = next((t for t in teams if t.get("team_id") == user["team_id"]), None)
-        memberships = await memberships_for(db, user["team_id"], user["user_id"])
-        if memberships:
-            names = {row["department_id"]: row.get("name", "") for row in await db.query("departments", user["team_id"])}
-            departments = [
-                {"department_id": sid, "name": names.get(sid, ""), "role": role}
-                for sid, role in sorted(memberships.items(), key=lambda item: names.get(item[0], "").casefold())
-            ]
     all_teams = await db.query("teams")
     team_names = {t.get("team_id", ""): t for t in all_teams}
+    team_id = user.get("team_id", "")
+    team = team_names.get(team_id) if team_id else None
+
+    departments = []
+    if team_id:
+        dept_memberships = await memberships_for(db, team_id, user["user_id"])
+        dept_names = {
+            row.get("department_id", ""): row.get("name", "")
+            for row in await db.query("departments", team_id)
+        }
+        departments = [
+            {"department_id": sid, "name": dept_names.get(sid, ""), "role": role}
+            for sid, role in sorted(
+                dept_memberships.items(),
+                key=lambda item: dept_names.get(item[0], "").casefold(),
+            )
+        ]
+
     memberships = await team_memberships_for_user(db, user["user_id"])
     team_rows = []
     for item in memberships:

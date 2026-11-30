@@ -50,7 +50,9 @@ async def credits_for_user(db: CsvStore, team_id: str, user_id: str) -> int:
     return sum(int(row.get("points", "0") or "0") for row in rows if row.get("user_id") == user_id)
 
 
-async def credits_leaderboard(db: CsvStore, user: dict, team_id: str) -> list[dict]:
+async def credits_leaderboard(
+    db: CsvStore, user: dict, team_id: str, department_id_filter: str = ""
+) -> list[dict]:
     allowed = await visible_department_ids(db, user, team_id)
     rows = await db.query("credits", team_id)
     users = {row.get("user_id", ""): row for row in await db.query("users") if row.get("team_id") == team_id}
@@ -60,6 +62,8 @@ async def credits_leaderboard(db: CsvStore, user: dict, team_id: str) -> list[di
         user_id = row.get("user_id", "")
         department_id = row.get("department_id", "")
         if department_id and allowed is not None and department_id not in allowed:
+            continue
+        if department_id_filter and department_id != department_id_filter:
             continue
         entry = totals[user_id]
         entry["points"] += int(row.get("points", "0") or "0")

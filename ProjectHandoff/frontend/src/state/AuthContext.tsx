@@ -28,13 +28,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [canCreateTeam, setCanCreateTeam] = useState(false);
   const [loading, setLoading] = useState<boolean>(!!getToken());
 
+  const clearSession = useCallback(() => {
+    setUser(null);
+    setTeam(null);
+    setDepartments([]);
+    setTeams([]);
+    setCanCreateTeam(false);
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!getToken()) {
-      setUser(null);
-      setTeam(null);
-      setDepartments([]);
-      setTeams([]);
-      setCanCreateTeam(false);
+      clearSession();
       return;
     }
     try {
@@ -45,15 +49,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setTeams(data.teams ?? []);
       setCanCreateTeam(!!data.can_create_team);
     } catch {
-      setUser(null);
-      setTeam(null);
-      setDepartments([]);
-      setTeams([]);
-      setCanCreateTeam(false);
+      clearSession();
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [clearSession]);
 
   useEffect(() => {
     void refresh();
@@ -89,12 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(() => {
     clearToken();
-    setUser(null);
-    setTeam(null);
-    setDepartments([]);
-    setTeams([]);
-    setCanCreateTeam(false);
-  }, []);
+    clearSession();
+  }, [clearSession]);
 
   const switchTeam = useCallback(
     async (teamId: string) => {

@@ -32,7 +32,7 @@ from app.services.activity import (
     ACTION_TEAM_COMPLETED,
     log_activity,
 )
-from app.services.csvstore import now_iso, new_id
+from app.services.csvstore import TEAM_TABLES, now_iso, new_id
 from app.services.drive.base import DriveError, NotFoundError
 from app.services.drive.google_drive import GoogleDriveBackend
 from app.services.drive_share import (
@@ -60,13 +60,6 @@ router = APIRouter(prefix="/api/teams", tags=["teams"])
 invitations_router = APIRouter(prefix="/api", tags=["invitations"])
 
 INVITE_TTL_DAYS = 7
-
-# Team-scoped CSV tables (everything that moves into the team's Drive folder)
-TEAM_TABLES = (
-    "projects", "events", "departments", "department_members", "departments",
-    "department_members", "department_activity",
-    "tasks", "handovers", "comments", "task_status_requests", "attachments",
-)
 
 
 def _drive_backend(backend) -> GoogleDriveBackend:

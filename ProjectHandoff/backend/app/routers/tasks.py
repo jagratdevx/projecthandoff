@@ -111,8 +111,6 @@ async def list_tasks(
         if effective:
             if allowed is not None and effective not in allowed:
                 continue
-        if effective and allowed is not None and effective not in allowed:
-            continue
         if department_id and effective != department_id:
             continue
         tasks.append(task)

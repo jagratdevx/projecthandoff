@@ -123,6 +123,13 @@ ID_COLUMNS: dict[str, str] = {
 
 ACTIVITY_ROW_LIMIT = 5000
 
+# Legacy headers from the subteam-era schema. They map onto the current
+# department columns so old Drive files keep opening after the rename.
+HEADER_ALIASES = {
+    "subteam_id": "department_id",
+    "subteam_role": "department_role",
+}
+
 
 class StoreError(Exception):
     """Base storage-layer error."""
@@ -163,30 +170,46 @@ def serialize_rows(table: str, rows: list[dict]) -> str:
 
 
 def parse_csv(table: str, content: str) -> list[dict]:
-    """Parse CSV content into dicts, validating the header against the schema."""
+    """Parse CSV content into dicts, tolerating old appended/renamed headers."""
     reader = csv.reader(io.StringIO(content, newline=""))
     try:
         header = [h.strip() for h in next(reader)]
     except StopIteration:
         return []
     expected = SCHEMAS[table]
-    if header != expected:
-        # Tolerate CSVs written before columns were appended to the schema
-        # (e.g. teams.csv without drive_folder_*): old files are a strict
-        # prefix of the current header and missing cells read as "".
-        if not (len(header) < len(expected) and expected[: len(header)] == header):
+
+    # Normalise legacy names and ignore duplicate legacy aliases when the
+    # canonical column is already present. The mapped sequence must still be a
+    # prefix of the current schema (columns may only be appended over time).
+    mapped: list[tuple[str, int]] = []
+    mapped_names: list[str] = []
+    for index, name in enumerate(header):
+        target = HEADER_ALIASES.get(name, name)
+        if target not in expected:
             raise ValidationError(
                 f"{table}.csv header mismatch: expected {expected}, found {header}"
             )
+        if target in mapped_names:
+            continue
+        mapped_names.append(target)
+        mapped.append((target, index))
+    if mapped_names != expected[: len(mapped_names)]:
+        raise ValidationError(
+            f"{table}.csv header mismatch: expected {expected}, found {header}"
+        )
+
+    column_index = dict(mapped)
     rows: list[dict] = []
     for line_no, raw in enumerate(reader, start=2):
         if not any(cell.strip() for cell in raw):
             continue  # skip blank lines
-        if len(raw) > len(expected):
+        if len(raw) > len(header):
             raise ValidationError(f"{table}.csv line {line_no}: too many columns ({len(raw)})")
         cells = [cell.strip() for cell in raw]
-        # pad rows from older schema versions so every row is schema-complete
-        rows.append({col: (cells[i] if i < len(cells) else "") for i, col in enumerate(expected)})
+        rows.append({
+            col: (cells[column_index[col]] if column_index.get(col, len(cells)) < len(cells) else "")
+            for col in expected
+        })
     return rows
 
 
@@ -442,12 +465,13 @@ class CsvStore:
             )
 
     async def _mirror_activity(self) -> None:
+        global_activity = await self.query("activity")
         for team in await self.query("teams"):
             team_id = team.get("team_id", "")
             if not team_id:
                 continue
             mirrored = {row.get("activity_id", "") for row in await self.query("activity_log", team_id)}
-            for entry in await self.query("activity"):
+            for entry in global_activity:
                 if entry.get("team_id") != team_id or entry.get("activity_id", "") in mirrored:
                     continue
                 await self.insert(

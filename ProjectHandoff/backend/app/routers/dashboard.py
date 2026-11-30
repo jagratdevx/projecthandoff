@@ -129,12 +129,7 @@ async def credits_dashboard(user: CurrentUser, db: DbDep) -> dict:
         me = {field: mine[field] for field in ("user_id", "name", "points", "rank")}
 
     allowed = await visible_department_ids(db, user, team_id)
-    credit_rows = await db.query("credits", team_id)
     departments = await db.query("departments", team_id)
-    names = {
-        u.get("user_id", ""): u.get("name", "")
-        for u in await db.query("users") if u.get("team_id") == team_id
-    }
     department_members = await db.query("department_members", team_id)
 
     department_rows = []
@@ -142,26 +137,7 @@ async def credits_dashboard(user: CurrentUser, db: DbDep) -> dict:
         department_id = department.get("department_id", "")
         if not department_id or (allowed is not None and department_id not in allowed):
             continue
-        totals: dict[str, dict] = {}
-        for credit in credit_rows:
-            if credit.get("department_id") != department_id:
-                continue
-            user_id = credit.get("user_id", "")
-            entry = totals.setdefault(user_id, {
-                "user_id": user_id,
-                "name": names.get(user_id, "Unknown"),
-                "points": 0,
-                "tasks_completed": 0,
-                "handovers_accepted": 0,
-            })
-            entry["points"] += int(credit.get("points", "0") or "0")
-            if credit.get("action") == "task_completed":
-                entry["tasks_completed"] += 1
-            elif credit.get("action") == "handover_accepted":
-                entry["handovers_accepted"] += 1
-        members = sorted(totals.values(), key=lambda row: (-row["points"], row["name"].casefold()))
-        for rank, row in enumerate(members, start=1):
-            row["rank"] = rank
+        members = await credits_leaderboard(db, user, team_id, department_id)
         department_rows.append({
             "department_id": department_id,
             "name": department.get("name", ""),

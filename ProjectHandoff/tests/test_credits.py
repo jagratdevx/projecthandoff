@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 
 from conftest import auth_headers, invite_and_join, register
+from app.services.credits import award_once
 from app.services.csvstore import now_iso
 
 
@@ -239,3 +240,40 @@ def test_credits_leaderboard_orders_by_points_and_stays_team_scoped(client, team
         other_board = other_board.get("leaderboard", [])
     assert [row["user_id"] for row in other_board] == [outsider["user"]["user_id"]]
     assert [row["points"] for row in other_board] == [999]
+
+
+def test_exceptional_award_is_idempotent_and_counts_once(client, team):
+    """Manual awards use the same deterministic ledger as task/gig credits."""
+    member = invite_and_join(client, team, "credit-exceptional@test.dev")
+    member_id = member["user"]["user_id"]
+
+    async def award_twice() -> None:
+        db = client.app.state.db
+        for _ in range(2):
+            await award_once(
+                db,
+                team_id=team["team_id"],
+                credit_id="exceptional:test-award",
+                user_id=member_id,
+                action="exceptional_award",
+                points=7,
+            )
+
+    asyncio.run(award_twice())
+
+    rows = [
+        row for row in _credits(client, team["team_id"])
+        if row.get("action") == "exceptional_award"
+    ]
+    assert len(rows) == 1
+    assert rows[0]["user_id"] == member_id
+    assert int(rows[0]["points"]) == 7
+    assert _my_points(client, member["token"]) == 7
+
+    response = client.get("/api/dashboard/credits", headers=team["headers"])
+    assert response.status_code == 200, response.text
+    board = response.json()
+    if isinstance(board, dict):
+        board = board.get("leaderboard", [])
+    row = next(item for item in board if item["user_id"] == member_id)
+    assert row["points"] == 7

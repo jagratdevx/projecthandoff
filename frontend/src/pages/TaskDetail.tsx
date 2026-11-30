@@ -4,7 +4,6 @@ import { ArrowLeftRight, FileDown, History, Send, Trash2, Upload } from "lucide-
 import { api, downloadAttachment } from "../api/client";
 import type { Activity, Attachment, Comment, Handover, Department, Task, TaskStatus, TaskStatusRequest, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
-import { useMembers } from "../hooks/useMembers";
 import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 import {
@@ -64,7 +63,6 @@ export function TaskDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { user, team } = useAuth();
-  const members = useMembers();
   const toast = useToast();
 
   const { data, loading, error, reload } = useResource<TaskDetailData>(() => api(`/api/tasks/${id}`), [id], 15000);
@@ -94,7 +92,7 @@ export function TaskDetail() {
   if (loading && !data) return <SkeletonList rows={4} />;
   if (error || !data) return <p className="text-sm text-red-600 dark:text-red-400">{error ?? "Task not found"}</p>;
 
-  const { task, comments, attachments, handovers, activity, names } = data;
+  const { task, comments, attachments, handovers, activity, names, members } = data;
   const fullAccess = ["owner", "admin", "council", "teacher"].includes(user?.role ?? "");
   const myDepartmentRole = user?.departments?.find((s) => s.department_id === task.department_id)?.role;
   const canManageTask = fullAccess || myDepartmentRole === "coordinator";

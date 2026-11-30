@@ -39,6 +39,59 @@ function Section({ label, value }: { label: string; value: string }) {
   );
 }
 
+function PromptModal({
+  open,
+  onClose,
+  title,
+  description,
+  label,
+  placeholder,
+  submitLabel,
+  value,
+  onChange,
+  onSubmit,
+  busy,
+  destructive = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  description?: string;
+  label: string;
+  placeholder: string;
+  submitLabel: string;
+  value: string;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+  busy: boolean;
+  destructive?: boolean;
+}) {
+  return (
+    <Modal open={open} onClose={onClose} title={title}>
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          onSubmit();
+        }}
+        className="space-y-4"
+      >
+        {description && <p className="text-sm text-stone-500 dark:text-stone-400">{description}</p>}
+        <Field label={label}>
+          <Textarea required value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant={destructive ? "danger" : "primary"} loading={busy}>
+            {submitLabel}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 export function HandoverDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -243,77 +296,46 @@ export function HandoverDetail() {
         </div>
       </div>
 
-      {/* Reject modal */}
-      <Modal open={rejectOpen} onClose={() => setRejectOpen(false)} title="Reject handover">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act("reject", { reason: rejectReason.trim() }, "Handover rejected — ownership unchanged");
-          }}
-          className="space-y-4"
-        >
-          <p className="text-sm text-stone-500 dark:text-stone-400">
-            The current owner keeps the task. Your reason is posted to the task discussion.
-          </p>
-          <Field label="Reason *">
-            <Textarea required value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="I don't have capacity this month…" />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setRejectOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="danger" loading={busy}>
-              Reject handover
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <PromptModal
+        open={rejectOpen}
+        onClose={() => setRejectOpen(false)}
+        title="Reject handover"
+        description="The current owner keeps the task. Your reason is posted to the task discussion."
+        label="Reason *"
+        placeholder="I don't have capacity this month…"
+        submitLabel="Reject handover"
+        value={rejectReason}
+        onChange={setRejectReason}
+        onSubmit={() => void act("reject", { reason: rejectReason.trim() }, "Handover rejected — ownership unchanged")}
+        busy={busy}
+        destructive
+      />
 
-      {/* Clarify modal */}
-      <Modal open={clarifyOpen} onClose={() => setClarifyOpen(false)} title="Ask for clarification">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act("clarify", { question: clarifyQuestion.trim() }, "Clarification requested");
-          }}
-          className="space-y-4"
-        >
-          <Field label="Your question *">
-            <Textarea required value={clarifyQuestion} onChange={(e) => setClarifyQuestion(e.target.value)} placeholder="Which motor controller is being replaced?" />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setClarifyOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={busy}>
-              Send question
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <PromptModal
+        open={clarifyOpen}
+        onClose={() => setClarifyOpen(false)}
+        title="Ask for clarification"
+        label="Your question *"
+        placeholder="Which motor controller is being replaced?"
+        submitLabel="Send question"
+        value={clarifyQuestion}
+        onChange={setClarifyQuestion}
+        onSubmit={() => void act("clarify", { question: clarifyQuestion.trim() }, "Clarification requested")}
+        busy={busy}
+      />
 
-      {/* Respond modal */}
-      <Modal open={respondOpen} onClose={() => setRespondOpen(false)} title="Respond to clarification">
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act("respond", { message: respondMessage.trim() }, "Response sent — handover back to pending");
-          }}
-          className="space-y-4"
-        >
-          <Field label="Your answer *">
-            <Textarea required value={respondMessage} onChange={(e) => setRespondMessage(e.target.value)} placeholder="The spark MAX, not the talon…" />
-          </Field>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={() => setRespondOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" loading={busy}>
-              Send response
-            </Button>
-          </div>
-        </form>
-      </Modal>
+      <PromptModal
+        open={respondOpen}
+        onClose={() => setRespondOpen(false)}
+        title="Respond to clarification"
+        label="Your answer *"
+        placeholder="The spark MAX, not the talon…"
+        submitLabel="Send response"
+        value={respondMessage}
+        onChange={setRespondMessage}
+        onSubmit={() => void act("respond", { message: respondMessage.trim() }, "Response sent — handover back to pending")}
+        busy={busy}
+      />
 
       <ConfirmDialog
         open={cancelOpen}

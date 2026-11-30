@@ -107,7 +107,7 @@ export function Deployments() {
   const { data, loading, error, reload } = useResource<DeploymentsResponse>(
     () => api("/api/deployments"),
     [],
-    15000,
+    60000,
   );
 
   const items = data?.items ?? [];

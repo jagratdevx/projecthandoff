@@ -31,7 +31,7 @@ export function Memories() {
   const { data: memories, loading, error, reload } = useResource<TeamMembership[]>(
     () => api("/api/teams/memories"),
     [],
-    60000,
+    0,
   );
   const selected = memories?.find((item) => item.team_id === selectedId) ?? null;
 
@@ -53,7 +53,7 @@ export function Memories() {
         ? api(`/api/archive/${selectedId}/activity?limit=${PAGE_SIZE}&offset=0`)
         : Promise.resolve(null),
     [selectedId],
-    60000,
+    0,
   );
   const { data: departmentActivity } = useResource<{ items: Activity[]; total: number } | null>(
     () =>
@@ -61,7 +61,7 @@ export function Memories() {
         ? api(`/api/archive/${selectedId}/departments/${encodeURIComponent(scope)}/activity?limit=${PAGE_SIZE}&offset=0`)
         : Promise.resolve(null),
     [selectedId, scope],
-    60000,
+    0,
   );
 
   useEffect(() => {

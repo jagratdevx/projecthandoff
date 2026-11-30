@@ -29,7 +29,8 @@ Most apps put your data in someone else's database and give you an export button
 
 - **Accounts & teams** — register, log in, create a team, invite members via single-use 7-day invite links (email must match on registration), or share a reusable team code; role management (owner / admin / coordinator / member).
 - **Join with a team code** — owners/admins generate a reusable 8-character uppercase code. Volunteers register or accept it from an existing account with no email match; the code stays valid until revoked and is stored as a keyed hash, never plain text.
-- **Credits** — a team ledger awards 10 points to a task's assignee on first completion and 5 points to a proposed owner when they accept a handover; deterministic IDs prevent double awards. `/api/dashboard/credits` ranks the team, and `my_points` appears on the dashboard.
+- **Gig board** — a volunteer-first list of one-off work. Owners, admins, council/teachers and a department's coordinator post gigs with their own point value; any team member can claim open work, the claimant submits it, and a reviewer approves it to award the configured points once. Reopening clears the claim without creating another award.
+- **Credits & exceptional awards** — a team ledger records every point source: finishing a task (10), accepting a handover (5), an approved gig (its configured points), and a manual **exceptional-work award** for anything that falls outside the board. Full access can award any active member; a department coordinator can award only members of their own department. Deterministic IDs prevent double awards, `/api/dashboard/credits` ranks the team, and `my_points` appears on the dashboard.
 - **Departments** — admins create uniquely named groups inside an event from the **Events → Departments** tab. Each one gets a human-readable folder inside the team's Drive folder, so a teacher browsing Drive sees names instead of IDs. Removing a department keeps its folder and files.
 - **Department roles** — invite links carry a coordinator or volunteer role for a specific department, and admins/coordinators can change roles after someone joins. Existing signed-in accounts can accept the same invite directly from the join link.
 - **Event-scoped work** — tasks and handovers belong to events and their departments. Coordinators see and manage their own department; volunteers see only their department's work.
@@ -198,6 +199,22 @@ Admins can adjust any member's role (except nobody can create a second owner), a
 - Task updates are **version-stamped**: if someone edited the task while you were editing it, you get a clear conflict message instead of silently overwriting their change.
 - **Comments** give the task a discussion thread; **attachments** let you pin files (PDFs, images, docs, zips…) straight onto the task.
 
+### Gigs — pick up work without waiting for an assignment
+
+The **Gig board** is for one-off jobs that do not belong to a project task — staffing a signup desk, painting a banner, chasing a supplier.
+
+- **Post a gig** — full-access roles (owner/admin/council/teacher) or a department coordinator can create one with a title, description, optional department and its **point value**. Points must be positive, and any department must belong to the team.
+- **Claim** — any active team member can claim an **open** gig. A gig has one claimant at a time, and a second claim is rejected.
+- **Submit** — only the claimant can mark claimed work as submitted.
+- **Approve** — a reviewer checks the work. Approval pays the gig's configured points to the claimant exactly once, even if approve is retried.
+- **Reopen** — clears the claim, returns the gig to **open**, and never creates a credit entry by itself. Approved work keeps the award it already earned.
+
+Lifecycle: `open → claimed → submitted → approved`; reopening returns to `open`.
+
+### Exceptional-work awards
+
+Not every contribution fits a task or gig. Full-access roles can award points to any active member through `POST /api/credits/exceptional`, with a short reason. Department coordinators can use the same endpoint only for members of a department they coordinate; a coordinator cannot award across departments, and regular members receive `403`. The award lands in the same `credits.csv` ledger and immediately updates `my_points` and the team leaderboard.
+
 ### Handovers — the whole point
 
 When you can't carry a task anymore (graduating, exams, switching teams):
@@ -232,7 +249,7 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 ### Dashboard & activity
 
 - **Dashboard**: your open tasks, handovers waiting on you, upcoming and overdue deadlines, team size, recent activity — the morning coffee screen.
-- **Credits**: `my_points` shows your total on the dashboard, and `GET /api/dashboard/credits` returns the ranked team leaderboard. Finishing a task earns its assignee 10 points; accepting a handover earns the proposed owner 5. Re-approving or re-patching the same work never adds a duplicate entry.
+- **Credits**: `my_points` shows your total on the dashboard, and `GET /api/dashboard/credits` returns the ranked team leaderboard. Points come from four sources: completing a task (**10**), accepting a handover (**5**), an approved gig (**the gig's configured points**), and an **exceptional-work award** (manual points chosen by a reviewer). Re-approving, re-patching or reopening work never adds a duplicate entry.
 - **Activity**: a complete, reverse-chronological audit trail of the team — every task change, handover step, member join/leave, Drive folder share. Who did what, when. No "wait, who changed this?".
 
 ### Settings
@@ -282,7 +299,7 @@ backend/.venv/bin/python -m pytest tests -q     # full backend suite
 cd frontend && npm run check && npm run build   # typecheck + build
 ```
 
-The suite covers CSV serialization round-trips (including legacy invitation headers and `code_kind`), the storage engine (concurrency, backups, corruption recovery, read cache), auth, team codes, credits/handover awards, teams/invitations, projects, tasks/comments, the full handover state machine, events/departments, attachments, dashboard/activity, Google Drive client behaviour (via a fake Drive service), team-owned Drive folders, the setup wizard and the OAuth endpoints.
+The suite covers CSV serialization round-trips (including legacy invitation headers and `code_kind`), the storage engine (concurrency, backups, corruption recovery, read cache), auth, team codes, credits/handover awards, the gig lifecycle and exceptional-award permissions, teams/invitations, projects, tasks/comments, the full handover state machine, events/departments, attachments, dashboard/activity, Google Drive client behaviour (via a fake Drive service), team-owned Drive folders, the setup wizard and the OAuth endpoints.
 
 ## Project layout
 
@@ -302,7 +319,8 @@ ProjectHandoff/
 │   │   │   └── credits.py       # deterministic points ledger + leaderboard
 │   │   │   └── drive/         # base/local/google_drive backends + factory
 │   │   └── routers/           # auth, setup, teams, projects, tasks, handovers,
-│   │                          # events, attachments, activity, dashboard, sync
+│   │                          # events, gigs, credits, attachments, activity,
+│   │                          # dashboard, sync
 │   ├── tests/                 # pytest tests (fake Drive, no network)
 │   └── requirements.txt
 ├── frontend/
@@ -335,6 +353,7 @@ All persistent data is CSV text (RFC-4180, UTF-8, header row, ISO-8601 timestamp
 │   projects.csv  events.csv  departments.csv  department_members.csv
 │   department_activity.csv  activity_log.csv  tasks.csv  handovers.csv
 │   comments.csv  attachments.csv  task_status_requests.csv  credits.csv
+│   gigs.csv
 <team folder>/Resources/…                # the only folder members can open in Drive
 <team folder>/Files/…                    # team-level uploads (backend-managed)
 <team folder>/Projects/{project_id}/files/…
@@ -354,7 +373,7 @@ Teams without a linked folder keep their data under `<root>/TeamData/{team_id}/�
 - Tokens: stateless HMAC-signed claims (user, team, role, exp); 401 responses clear the client token and redirect to login.
 - Invitations: stored as SHA-256 hashes; single-use; expire after 7 days; the invitee's email must match the invited address.
 - Team codes: 8-character codes are normalized (uppercase, spaces/hyphens ignored) and stored as HMAC-SHA256 keyed hashes with `code_kind=team_code` and a wildcard email. They are reusable until revoked, grant only the member role, and are accepted through the same validate/register/accept endpoints as invite links.
-- Credits: a team-scoped `credits.csv` ledger uses deterministic per-action IDs, so replayed approvals/patches cannot duplicate awards.
+- Credits: a team-scoped `credits.csv` ledger uses deterministic per-action IDs, so replayed task/handover approvals, repeated gig approvals and manual award retries cannot duplicate awards. Gig creation is limited to full access or the department's coordinator; exceptional awards are limited to full access or a coordinator's own department members.
 - Drive scope: each team authorizes with full `https://www.googleapis.com/auth/drive` scope from its own Google account — required so the backend can read/verify the team's folder (which the creator made manually) and manage sharing permissions on the team's behalf. Only each team's `Resources/` folder is shared per-member (writer) when they join and unshared when they're removed. The team root, `AppData/`, `Backups/`, and all CSV tables remain accessible only to the backend/team owner. Team tokens and OAuth clients are stored server-side under `.tokens/teams/{team_id}/` (gitignored) and never logged or exported.
 - OAuth state: signed and verified on the callback; the post-login redirect path is validated to be a local path only.
 - Uploads: extension allow-list, size cap, filename sanitization, non-guessable storage keys.

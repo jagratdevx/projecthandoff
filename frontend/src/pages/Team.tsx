@@ -1,8 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Archive, Check, Copy, ExternalLink, FolderOpen, KeyRound, Link2, RefreshCw, Send, Share2, Trash2, UserPlus } from "lucide-react";
+import { Archive, Award, Check, Copy, ExternalLink, FolderOpen, KeyRound, Link2, RefreshCw, Send, Share2, Trash2, UserPlus } from "lucide-react";
 import { api, ApiError } from "../api/client";
-import type { CreditsDashboard, Invitation, Team, TeamCodeStatus, TeamDriveStatus, User } from "../api/types";
+import type { CreditEntry, CreditsDashboard, Invitation, Team, TeamCodeStatus, TeamDriveStatus, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useReadOnly } from "../hooks/useReadOnly";
 import { AdminOnly } from "../components/AdminOnly";
@@ -63,7 +63,7 @@ export function TeamPage() {
     0,
   );
 
-  const { data: credits } = useResource<CreditsDashboard>(
+  const { data: credits, reload: reloadCredits } = useResource<CreditsDashboard>(
     () => (team ? api("/api/dashboard/credits") : Promise.resolve(EMPTY_CREDITS)),
     [team?.team_id],
     30000,
@@ -128,6 +128,9 @@ export function TeamPage() {
   const [codeCopied, setCodeCopied] = useState(false);
   const [codeBusy, setCodeBusy] = useState(false);
   const [codeRevokeOpen, setCodeRevokeOpen] = useState(false);
+  const [awardTarget, setAwardTarget] = useState<CreditEntry | null>(null);
+  const [awardForm, setAwardForm] = useState({ points: "10", reason: "" });
+  const [awarding, setAwarding] = useState(false);
 
 
   // ------------------------------------------------------------------ create team
@@ -414,6 +417,31 @@ export function TeamPage() {
     }
   };
 
+  const awardPoints = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!team || !awardTarget) return;
+    const points = Number(awardForm.points);
+    if (!Number.isFinite(points) || points === 0) {
+      toast.push("error", "Enter a non-zero number of points");
+      return;
+    }
+    setAwarding(true);
+    try {
+      await api(`/api/teams/${team.team_id}/credits/award`, {
+        method: "POST",
+        body: { user_id: awardTarget.user_id, points, reason: awardForm.reason.trim() },
+      });
+      toast.push("success", `${points} points awarded to ${awardTarget.name}`);
+      setAwardTarget(null);
+      setAwardForm({ points: "10", reason: "" });
+      void reloadCredits();
+    } catch (err) {
+      toast.push("error", err instanceof Error ? err.message : "Could not award points");
+    } finally {
+      setAwarding(false);
+    }
+  };
+
   const shareFolder = async () => {
     try {
       const result = await api<{ shared: number; failed: string[]; members: number }>(
@@ -613,6 +641,21 @@ export function TeamPage() {
                 {entry.tasks_completed ?? 0} tasks · {entry.handovers_accepted ?? 0} handovers
               </span>
               <span className="shrink-0 text-sm font-semibold tabular-nums text-stone-800 dark:text-stone-100">{entry.points} pts</span>
+              {!readOnly && (
+                <AdminOnly>
+                  <Button
+                    variant="ghost"
+                    className="shrink-0 px-2.5 py-1.5 text-xs"
+                    onClick={() => {
+                      setAwardTarget(entry);
+                      setAwardForm({ points: "10", reason: "" });
+                    }}
+                    aria-label={`Award points to ${entry.name}`}
+                  >
+                    <Award className="h-3.5 w-3.5" aria-hidden /> Award points
+                  </Button>
+                </AdminOnly>
+              )}
             </div>
           ))}
         </div>
@@ -798,6 +841,41 @@ export function TeamPage() {
             </Button>
             <Button type="submit" loading={saving}>
               <Send className="h-4 w-4" aria-hidden /> Create invite link
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Award points modal */}
+      <Modal
+        open={!!awardTarget}
+        onClose={() => setAwardTarget(null)}
+        title={`Award points to ${awardTarget?.name ?? "a teammate"}`}
+      >
+        <form onSubmit={(event) => void awardPoints(event)} className="space-y-4">
+          <Field label="Points" hint="Use a negative number to correct a mistake.">
+            <Input
+              required
+              type="number"
+              step={1}
+              value={awardForm.points}
+              onChange={(e) => setAwardForm({ ...awardForm, points: e.target.value })}
+            />
+          </Field>
+          <Field label="Reason" hint="Shown in the credits history, so keep it specific.">
+            <Textarea
+              required
+              value={awardForm.reason}
+              onChange={(e) => setAwardForm({ ...awardForm, reason: e.target.value })}
+              placeholder="Helped set up the gym for the fair"
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setAwardTarget(null)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={awarding}>
+              <Award className="h-4 w-4" aria-hidden /> Award points
             </Button>
           </div>
         </form>

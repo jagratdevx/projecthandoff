@@ -13,6 +13,7 @@ from app.deps import (
 )
 from app.schemas.api import (
     AccountResetIn,
+    ExceptionalAwardIn,
     InviteCreateIn,
     MemberUpdateIn,
     TeamCompleteIn,
@@ -32,6 +33,7 @@ from app.services.activity import (
     ACTION_TEAM_COMPLETED,
     log_activity,
 )
+from app.services.credits import award_once, credits_for_user
 from app.services.csvstore import TEAM_TABLES, now_iso, new_id
 from app.services.drive.base import DriveError, NotFoundError
 from app.services.drive.google_drive import GoogleDriveBackend
@@ -52,12 +54,13 @@ from app.services.memberships import (
     set_membership_role,
     set_membership_state,
 )
-from app.services.departments import get_department
+from app.services.departments import coordinator_of, get_department, has_full_access, memberships_for
 
 logger = logging.getLogger("projecthandoff")
 
 router = APIRouter(prefix="/api/teams", tags=["teams"])
 invitations_router = APIRouter(prefix="/api", tags=["invitations"])
+credits_router = APIRouter(prefix="/api/credits", tags=["credits"])
 
 INVITE_TTL_DAYS = 7
 
@@ -699,6 +702,89 @@ async def reset_member(
         description=f"{user['name']} reset {member['name']}'s account", user_id=user["user_id"],
     )
     return {"ok": True}
+
+
+async def _perform_exceptional_award(db: DbDep, user: dict, team_id: str, payload: ExceptionalAwardIn) -> dict:
+    """Shared logic for the team-scoped and caller-scoped award endpoints."""
+    await db.assert_writable(team_id)
+
+    people = await db.query("users")
+    target = next(
+        (
+            person for person in people
+            if person.get("user_id") == payload.user_id
+            and person.get("team_id") == team_id
+            and person.get("status") == "active"
+        ),
+        None,
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="Member not found")
+
+    department_id = ""
+    if not has_full_access(user):
+        coordinated = set(await coordinator_of(db, team_id, user["user_id"]))
+        coordinated |= {
+            row.get("department_id", "")
+            for row in await db.query("departments", team_id)
+            if row.get("coordinator_id") == user["user_id"] and row.get("department_id")
+        }
+        their_departments = set((await memberships_for(db, team_id, payload.user_id)).keys())
+        shared = sorted(coordinated & their_departments)
+        if not shared:
+            raise HTTPException(
+                status_code=403,
+                detail="You can only award members of departments you coordinate",
+            )
+        department_id = shared[0]
+
+    await award_once(
+        db,
+        team_id=team_id,
+        credit_id=f"exceptional:{new_id()}",
+        user_id=payload.user_id,
+        action="exceptional_award",
+        points=payload.points,
+        department_id=department_id,
+    )
+    await log_activity(
+        db, team_id=team_id, action="credits.awarded",
+        description=(
+            f"{user['name']} awarded {payload.points} exceptional-work points to "
+            f"{target.get('name', 'a member')}: {payload.reason}"
+        ),
+        user_id=user["user_id"],
+    )
+    return {
+        "ok": True,
+        "user_id": payload.user_id,
+        "points": payload.points,
+        "total": await credits_for_user(db, team_id, payload.user_id),
+    }
+
+
+@router.post("/{team_id}/credits/award")
+async def award_exceptional_work(team_id: str, payload: ExceptionalAwardIn, user: CurrentUser, db: DbDep) -> dict:
+    """Manually award points for exceptional work beyond the standard ledger.
+
+    Full-access members can award anyone in the team; department coordinators
+    can award only members of the departments they coordinate.
+    """
+    if user.get("team_id") != team_id:
+        raise HTTPException(status_code=404, detail="Team not found")
+    return await _perform_exceptional_award(db, user, team_id, payload)
+
+
+@credits_router.post("/exceptional")
+async def award_exceptional_work_for_caller(payload: ExceptionalAwardIn, user: CurrentUser, db: DbDep) -> dict:
+    """Caller-scoped variant of the exceptional-work award endpoint."""
+    team_id = user.get("team_id", "")
+    if not team_id:
+        raise HTTPException(
+            status_code=409,
+            detail="You are not part of a team yet. Create or join a team first.",
+        )
+    return await _perform_exceptional_award(db, user, team_id, payload)
 
 
 @router.post("/{team_id}/drive/share")

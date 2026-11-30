@@ -12,8 +12,8 @@
                                │ (vite dev proxy → :8000 in development)
 ┌──────────────────────────────▼─────────────────────────────────────────────┐
 │  FastAPI backend (Python 3.14)                                             │
-│    routers/ (auth, teams, projects, tasks, handovers, events,               │
-│              attachments, activity, dashboard, sync)                        │
+│    routers/ (auth, teams, projects, tasks, handovers, events, gigs,           │
+│              credits, departments, attachments, activity, dashboard, sync)   │
 │    deps.py  — auth (HMAC token → user), require_team, require_roles         │
 │    schemas/ — Pydantic request/response models                              │
 ├────────────────────────────────────────────────────────────────────────────┤
@@ -42,7 +42,7 @@ Two scopes:
   `invitations.csv`, `activity.csv`, `team_memberships.csv` → `TeamData/`
 - **Team** — `projects`, `events`, `departments`, `department_members`,
   `department_activity`, `activity_log`, `tasks`, `handovers`, `comments`,
-  `credits`, `attachments` → `TeamData/{team_id}/`
+  `gigs`, `credits`, `attachments` → `TeamData/{team_id}/`
 
 Beyond the product spec, two pragmatic additions: `credentials.csv`
 (auth decoupled from the public `users` table) and `department_members.csv`
@@ -51,8 +51,9 @@ explicitly excluded from id validation). Departments are event-scoped CSV rows
 with a human-readable Drive folder at `Departments/{name}/` inside the team folder.
 Tasks carry `department_id` directly and restrict assignees to active
 `department_members`. Uploads keep the existing `Projects/{project_id}/files`
-Drive path so no folders are orphaned. `credits.csv` stores one row per award
-with a deterministic `credit_id` derived from the source task/handover, so
+Drive path so no folders are orphaned. `gigs.csv` holds the volunteer work
+board, and `credits.csv` stores one row per award with a deterministic
+`credit_id` derived from its source (task, handover, gig or manual award), so
 replayed approvals or patches are harmless.
 
 `team_memberships.csv` is authoritative for per-team role and state
@@ -86,16 +87,51 @@ FastAPI handles requests concurrently, so the engine enforces correctness with:
 6. **Typed rows** — values cross the boundary as strict strings; CSV round-trip
    is exercised by dedicated serialization tests (newlines, quotes, unicode).
 
-### Credits ledger
+### Credits ledger & gig board
 
 Awards are rows in the team-scoped `credits.csv` table, not mutable counters on
-users. Completing a task credits its `assigned_to` member 10 points on the first
-transition to `Completed`; accepting a handover credits the proposed owner 5
-points. Both use a deterministic `credit_id` derived from the source entity, and
+users. Every point comes from one of four sources:
+
+| Source | Action row | Points |
+| --- | --- | --- |
+| First task completion | `task_completed` | 10, to `assigned_to` |
+| Handover acceptance | `handover_accepted` | 5, to the proposed owner |
+| Gig approval | `gig_approved` | the gig's configured value, to `claimed_by` |
+| Exceptional-work award | `exceptional_award` | the reviewer's chosen value |
+
+All four use a deterministic `credit_id` derived from the source entity, and
 `award_once` skips an insert when that ID already exists — re-approving a status
-request or re-patching a task cannot inflate totals. `GET /api/dashboard/credits`
-aggregates the ledger into a ranked team leaderboard (points, completed tasks,
-accepted handovers), and `GET /api/dashboard` exposes the caller's `my_points`.
+request, re-patching a task, repeating a gig approval or retrying a manual award
+cannot inflate totals. `GET /api/dashboard/credits` aggregates the ledger into a
+ranked team leaderboard (points, completed tasks, accepted handovers), and
+`GET /api/dashboard` exposes the caller's `my_points`.
+
+The **Gig board** (`gigs.csv`) is the volunteer-first path for one-off work that
+is not a project task. A gig stores a title, description, optional
+`department_id`/`event_id`, a positive `points` value, `created_by`, lifecycle
+`status`, and the claim/submission/approval stamps. The lifecycle is
+`open → claimed → submitted → approved`; `reopen` returns the row to `open` and
+clears `claimed_by` without creating a credit.
+
+- **Create** requires full access (owner/admin/council/teacher) or the
+  coordinator of the gig's department; an unknown department or non-positive
+  points is rejected.
+- **Claim** is open to any active team member, but only while the gig is `open`
+  and only once — the claim is exclusive.
+- **Submit** is claimant-only. **Approve** is a reviewer action (full access or
+  the department's coordinator) and pays the configured points exactly once.
+- **Unclaimed work reopened** can be claimed by someone else; an approved gig
+  reopened later keeps the credit it already earned and still does not award
+  again.
+- Team-scoped writes are rejected with `409` after the team is archived, exactly
+  like tasks and handovers.
+
+**Exceptional-work awards** use `POST /api/credits/exceptional` with
+`{user_id, points, reason, department_id}`. Full access may award any active
+team member. A department coordinator may award only a member of a department
+they coordinate, and the recipient must actually belong to that department;
+regular members receive `403`. The award lands in the same ledger and therefore
+appears in `my_points` and the leaderboard immediately.
 
 ### Atomicity boundaries
 
@@ -159,6 +195,12 @@ human-friendly without collisions.
   cache (invalidated by any users-table write via `invalidate_user_cache`).
 - **Team roles**: `owner` (creator) > `admin` > `coordinator` > `member`.
   Route guards `require_team` (must belong to a team) and `require_roles`.
+- **Gig permissions**: creating a gig requires full access or the coordinator
+  of that department; any active team member may claim an open gig; only the
+  claimant may submit; approval requires full access or the department's
+  coordinator. **Exceptional awards** are full-access-only for the whole team,
+  or department-scoped for a coordinator (recipient must be a member of a
+  department they coordinate).
 - **Invitations**: legacy invite links are single-use, 7-day expiry, email-bound
   (invitee must register with exactly the invited address), stored as SHA-256
   hash with a shareable URL `…/join?token=…`.
@@ -240,7 +282,8 @@ Rules enforced server-side:
   invitation headers and `code_kind`), storage engine behaviour (locks,
   revision conflicts, retries, backups, corruption recovery); the full API
   surface through FastAPI's TestClient; team-code hashing/reuse/revocation;
-  credits awards and leaderboard scoping; Drive client behaviour against a fake
+  credits awards, gig lifecycle and exceptional-award permissions plus
+  leaderboard scoping; Drive client behaviour against a fake
   Drive service (real `HttpError` semantics, arming flaky/auth-failure faults);
   OAuth flow logic. No network, no credentials.
 - **Frontend**: `tsc --noEmit` under strict flags + production Vite build as

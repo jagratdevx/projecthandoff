@@ -1,0 +1,28 @@
+name: Claude fixes issues
+
+# Thin caller for the reusable workflow in jagratdevx/claude-fix-bot.
+# The heavy lifting (checkout, fix, test, PR) lives there.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+jobs:
+  fix:
+    if: github.event.label.name == 'claude-fix'
+    uses: jagratdevx/claude-fix-bot/.github/workflows/fix-issue.yml@main
+    with:
+      app-dir: "."
+      app-branch: ${{ vars.APP_BRANCH || 'projecthandoff' }}
+      base-url: ${{ vars.ANTHROPIC_BASE_URL }}
+      model: ${{ vars.CLAUDE_MODEL }}
+      small-model: ${{ vars.CLAUDE_SMALL_MODEL }}
+      context-tokens: ${{ vars.CLAUDE_CONTEXT_TOKENS || '200000' }}
+    secrets:
+      ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}

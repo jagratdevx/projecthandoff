@@ -32,13 +32,16 @@ jobs:
       ISSUE_NUMBER: ${{ github.event.issue.number }}
       ISSUE_TITLE: ${{ github.event.issue.title }}
       GH_TOKEN: ${{ github.token }}
-      BASE_BRANCH: main
+      # The app lives on this branch until it is merged into the default branch.
+      # Override with a repository variable APP_BRANCH when that changes.
+      BASE_BRANCH: ${{ vars.APP_BRANCH || 'feature/projecthandoff' }}
       BRANCH: claude/fix-issue-${{ github.event.issue.number }}
 
     steps:
-      - name: Check out the repository
+      - name: Check out the application branch
         uses: actions/checkout@v4
         with:
+          ref: ${{ vars.APP_BRANCH || 'feature/projecthandoff' }}
           fetch-depth: 0
 
       - name: Set up Python

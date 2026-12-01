@@ -47,7 +47,7 @@ gh variable set CLAUDE_MODEL --repo OWNER/REPO
 ```
 The workflow passes `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` to the CLI; an empty value is ignored. The gateway must speak the **Anthropic Messages API** — an OpenAI-only endpoint will not work.
 
-**Activation note:** GitHub runs `issues` workflows from the repository's **default branch**. These files must be on `main` (this repository) before the bot reacts — a feature branch is not enough. For the public `projecthandoff` remote, whose default branch is `projecthandoff`, copy the same `.github` directory there and change `BASE_BRANCH` in the workflow to `projecthandoff`.
+**Activation note:** GitHub runs `issues` workflows from the repository's **default branch**. These files must be on `main` (this repository) before the bot reacts — a feature branch is not enough. The application itself currently lives on `feature/projecthandoff`, so the workflow checks that branch out and opens PRs against it; set a repository variable **`APP_BRANCH`** when the app moves to another branch. For the public `projecthandoff` remote, whose default branch is `projecthandoff`, copy the same `.github` directory there and set `APP_BRANCH` to `projecthandoff`.
 
 ### Guardrails and cost
 

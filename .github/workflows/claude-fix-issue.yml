@@ -108,6 +108,19 @@ jobs:
           ANTHROPIC_SMALL_FAST_MODEL: ${{ vars.CLAUDE_SMALL_MODEL }}
         run: |
           cd "$GITHUB_WORKSPACE"
+          # Gateways that want a bearer token reject Anthropic's x-api-key
+          # header, so prefer ANTHROPIC_AUTH_TOKEN when both are configured.
+          if [ -n "${ANTHROPIC_AUTH_TOKEN:-}" ]; then
+            unset ANTHROPIC_API_KEY
+          fi
+          # Claude Code appends /v1/messages itself; a base ending in /v1 would
+          # become /v1/v1/messages. Normalise the common mistake.
+          base="${ANTHROPIC_BASE_URL:-}"
+          if [ -n "$base" ]; then
+            base="${base%/}"
+            base="${base%/v1}"
+            export ANTHROPIC_BASE_URL="$base"
+          fi
           model_args=()
           if [ -n "${CLAUDE_MODEL:-}" ]; then
             model_args=(--model "$CLAUDE_MODEL")

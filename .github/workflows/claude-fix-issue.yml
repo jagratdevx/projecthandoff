@@ -169,11 +169,17 @@ jobs:
 
           git config user.name "claude[bot]"
           git config user.email "claude[bot]@users.noreply.github.com"
-          git checkout -b "$BRANCH"
+          git checkout -B "$BRANCH"
           git add -A
           git reset -- ProjectHandoff/.env ProjectHandoff/.tokens 2>/dev/null || true
           git commit -m "fix: address issue #${ISSUE_NUMBER} — ${ISSUE_TITLE}"
-          git push --set-upstream origin "$BRANCH"
+          git push --force --set-upstream origin "$BRANCH"
+
+          existing="$(gh pr list --head "$BRANCH" --json number --jq '.[0].number // empty' 2>/dev/null || true)"
+          if [ -n "$existing" ]; then
+            gh pr comment "$existing" --body "Pushed a new attempt for #${ISSUE_NUMBER}."
+            exit 0
+          fi
 
           gh pr create \
             --base "$BASE_BRANCH" \

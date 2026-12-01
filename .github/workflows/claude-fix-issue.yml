@@ -106,7 +106,9 @@ jobs:
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
           # Gateways commonly read these instead of the CLI's --model flag.
           ANTHROPIC_MODEL: ${{ vars.CLAUDE_MODEL }}
-          ANTHROPIC_SMALL_FAST_MODEL: ${{ vars.CLAUDE_SMALL_MODEL }}
+          ANTHROPIC_DEFAULT_HAIKU_MODEL: ${{ vars.CLAUDE_SMALL_MODEL || vars.CLAUDE_MODEL }}
+          # The gateway's ID is not one Claude Code recognizes; don't assume 1M.
+          CLAUDE_CODE_MAX_CONTEXT_TOKENS: ${{ vars.CLAUDE_CONTEXT_TOKENS || '200000' }}
         run: |
           cd "$GITHUB_WORKSPACE"
           # Gateways that want a bearer token reject Anthropic's x-api-key

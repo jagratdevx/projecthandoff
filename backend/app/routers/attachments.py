@@ -92,7 +92,35 @@ async def list_attachments(user: CurrentUser, db: DbDep, task_id: str = "", proj
         attachments = [a for a in attachments if a.get("task_id") == task_id]
     if project_id:
         attachments = [a for a in attachments if a.get("project_id") == project_id]
-    return sorted(attachments, key=lambda a: a.get("uploaded_at", ""), reverse=True)
+
+    # Enrich for the admin "Files" view: a teacher should see what a file is
+    # attached to, who uploaded it and which department owns it — not raw ids.
+    tasks = {row.get("task_id", ""): row for row in await db.query("tasks", team_id)}
+    projects = {row.get("project_id", ""): row for row in await db.query("projects", team_id)}
+    events = {row.get("event_id", ""): row for row in await db.query("events", team_id)}
+    departments = {row.get("department_id", ""): row for row in await db.query("departments", team_id)}
+    users = {row.get("user_id", ""): row for row in await db.query("users")}
+
+    result = []
+    for attachment in attachments:
+        task = tasks.get(attachment.get("task_id", ""), {})
+        project = projects.get(attachment.get("project_id", ""), {})
+        event = events.get(attachment.get("event_id", ""), {})
+        department_id = (
+            task.get("department_id", "")
+            or project.get("department_id", "")
+            or ""
+        )
+        result.append({
+            **attachment,
+            "uploader_name": users.get(attachment.get("uploaded_by", ""), {}).get("name", ""),
+            "task_title": task.get("title", ""),
+            "project_name": project.get("name", ""),
+            "event_name": event.get("name", ""),
+            "department_id": department_id,
+            "department_name": departments.get(department_id, {}).get("name", ""),
+        })
+    return sorted(result, key=lambda a: a.get("uploaded_at", ""), reverse=True)
 
 
 @router.get("/{attachment_id}/download")

@@ -708,6 +708,7 @@ export function Settings() {
           </a>{" "}
           <span>(Captains, Cyber and Tech Council — 2027–28)</span>
         </p>
+        <p className="mt-1">DAV Public School, Sector - 49, Gurugram</p>
         <p className="mt-1">using Claude Fable 5</p>
       </footer>
 

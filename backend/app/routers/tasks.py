@@ -24,6 +24,7 @@ from app.services.departments import (
     members_for,
     visible_department_ids,
 )
+from app.services.notifications import coordinator_audience, notify, notify_many
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
 comments_router = APIRouter(prefix="/api/tasks", tags=["comments"])
@@ -233,6 +234,17 @@ async def request_task_status(
         description=f"{user['name']} requested status “{payload.status}” for “{task['title']}”",
         user_id=user["user_id"],
     )
+    department_id = await _effective_department(db, team_id, task)
+    await notify_many(
+        db,
+        team_id,
+        await coordinator_audience(db, team_id, department_id),
+        "status_requested",
+        f"Status change requested for “{task['title']}”",
+        f"{user['name']} asked to move this task to “{payload.status}”.",
+        f"/tasks/{task_id}",
+        exclude_user_id=user["user_id"],
+    )
     return request
 
 
@@ -247,6 +259,51 @@ async def list_task_status_requests(task_id: str, user: CurrentUser, db: DbDep) 
         request["requested_by_name"] = _name_of(users, request.get("requested_by", ""))
         request["reviewed_by_name"] = _name_of(users, request.get("reviewed_by", ""))
     return sorted(requests, key=lambda r: r.get("created_at", ""), reverse=True)
+
+
+async def _coordinated_department_ids(db: DbDep, team_id: str, user_id: str) -> set[str]:
+    """Departments the user coordinates (role membership or legacy column)."""
+    ids = set(await coordinator_of(db, team_id, user_id))
+    ids |= {
+        row.get("department_id", "")
+        for row in await db.query("departments", team_id)
+        if row.get("coordinator_id") == user_id and row.get("department_id")
+    }
+    return ids
+
+
+@router.get("/status-requests/pending")
+async def list_pending_status_requests(user: CurrentUser, db: DbDep) -> list[dict]:
+    """The caller's review queue: every pending status request they may act on."""
+    team_id = require_team(user)
+    full_access = has_full_access(user)
+    coordinated = set() if full_access else await _coordinated_department_ids(db, team_id, user["user_id"])
+    if not full_access and not coordinated:
+        raise HTTPException(status_code=403, detail="Only coordinators and overseers can review status requests")
+
+    tasks = {t.get("task_id", ""): t for t in await db.query("tasks", team_id)}
+    projects = {p.get("project_id", ""): p for p in await db.query("projects", team_id)}
+    users = await db.query("users")
+
+    pending: list[dict] = []
+    for request in await db.query("task_status_requests", team_id):
+        if request.get("status") != "pending":
+            continue
+        task = tasks.get(request.get("task_id", ""))
+        if task is None:
+            continue
+        if not full_access:
+            department_id = projects.get(task.get("project_id", ""), {}).get("department_id", "") or task.get(
+                "department_id", ""
+            )
+            if not department_id or department_id not in coordinated:
+                continue
+        item = dict(request)
+        item["task_title"] = task.get("title", "")
+        item["requested_by_name"] = _name_of(users, request.get("requested_by", ""))
+        pending.append(item)
+    pending.sort(key=lambda row: row.get("created_at", ""), reverse=True)
+    return pending
 
 
 async def _reviewer_can_change(db: DbDep, user: dict, team_id: str, task: dict) -> bool:
@@ -316,6 +373,15 @@ async def approve_task_status(request_id: str, user: CurrentUser, db: DbDep) -> 
         description=f"{user['name']} approved status “{request['requested_status']}” for “{task['title']}”",
         user_id=user["user_id"],
     )
+    await notify(
+        db,
+        team_id,
+        request.get("requested_by", ""),
+        "status_approved",
+        f"Status request approved for “{task['title']}”",
+        f"The task is now “{request['requested_status']}”.",
+        f"/tasks/{task['task_id']}",
+    )
     return {"ok": True, "status": request["requested_status"]}
 
 
@@ -342,6 +408,15 @@ async def reject_task_status(request_id: str, user: CurrentUser, db: DbDep) -> d
         return rows
 
     await db.mutate("task_status_requests", review, team_id)
+    await notify(
+        db,
+        team_id,
+        request.get("requested_by", ""),
+        "status_rejected",
+        f"Status request declined for “{task['title']}”",
+        f"Your request to move the task to “{request['requested_status']}” was declined.",
+        f"/tasks/{task['task_id']}",
+    )
     return {"ok": True}
 
 

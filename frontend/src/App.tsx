@@ -15,11 +15,13 @@ import { Events } from "./pages/Events";
 import { EventDetail } from "./pages/EventDetail";
 import { TeamPage } from "./pages/Team";
 import { Memories } from "./pages/Memories";
+import { AdminResources } from "./pages/AdminResources";
 import { ActivityPage } from "./pages/Activity";
 import { Deployments } from "./pages/Deployments";
 import { Settings } from "./pages/Settings";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
+import { GoogleCallback } from "./pages/GoogleCallback";
 import { JoinTeam } from "./pages/JoinTeam";
 import { Setup } from "./pages/Setup";
 
@@ -94,6 +96,8 @@ export default function App() {
       <Routes>
         <Route path="/login" element={<AuthGate><Login /></AuthGate>} />
         <Route path="/register" element={<AuthGate><Register /></AuthGate>} />
+        {/* Outside AuthGate: Google signs a brand-new user in here. */}
+        <Route path="/auth/google" element={<GoogleCallback />} />
         <Route path="/join" element={<JoinTeam />} />
         <Route path="/setup" element={<Setup />} />
 
@@ -108,6 +112,7 @@ export default function App() {
           <Route path="/events" element={<RoleGate label="Events"><Events /></RoleGate>} />
           <Route path="/events/:id" element={<RoleGate label="Event details"><EventDetail /></RoleGate>} />
           <Route path="/team" element={<TeamPage />} />
+          <Route path="/admin" element={<AdminResources />} />
           <Route path="/memories" element={<RouteErrorBoundary label="Memories"><Memories /></RouteErrorBoundary>} />
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/deployments" element={<RoleGate label="Deployments"><Deployments /></RoleGate>} />

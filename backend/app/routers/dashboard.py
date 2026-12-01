@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from app.deps import CurrentUser, DbDep, require_team
 from app.services.credits import credits_for_user, credits_leaderboard
 from app.services.departments import visible_department_ids
+from app.services.gigs import expire_stale_claims
 
 router = APIRouter(prefix="/api/dashboard", tags=["dashboard"])
 
@@ -16,6 +17,7 @@ UPCOMING_DAYS = 14
 @router.get("")
 async def dashboard(user: CurrentUser, db: DbDep) -> dict:
     team_id = require_team(user)
+    await expire_stale_claims(db, team_id)
     today = datetime.now(timezone.utc).date()
     horizon = (today + timedelta(days=UPCOMING_DAYS)).isoformat()
 

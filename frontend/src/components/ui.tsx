@@ -120,16 +120,17 @@ const STATUS_STYLES: Record<string, string> = {
   rejected: "bg-red-50 text-red-700 ring-red-600/15 dark:bg-red-500/10 dark:text-red-300 dark:ring-red-400/20",
 };
 
-export function Badge({ value, className = "" }: { value: string; className?: string }) {
+export function Badge({ value, className = "" }: { value: string | null | undefined; className?: string }) {
+  const label = String(value ?? "—");
   const style =
-    STATUS_STYLES[value] ??
+    STATUS_STYLES[label] ??
     "bg-stone-100 text-stone-600 ring-stone-500/15 dark:bg-stone-800 dark:text-stone-300 dark:ring-stone-400/20";
   return (
     <span
       className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-[0.01em] ring-1 ring-inset ${style} ${className}`}
     >
       <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60" aria-hidden />
-      {value.replace(/_/g, " ")}
+      {label.replace(/_/g, " ")}
     </span>
   );
 }

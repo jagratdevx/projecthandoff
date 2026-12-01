@@ -27,14 +27,24 @@ class Settings(BaseSettings):
     secret_key: str = "dev-insecure-secret-change-me"
     token_ttl_hours: int = 168
 
-    # Storage: auto | drive | local
+    # Storage: auto | drive | local | supabase
     storage_mode: str = "auto"
     allow_local_storage: bool = False
     local_data_dir: str = str(PROJECT_ROOT / "data")
 
+    # Supabase (Postgres) — structured tables live here when enabled.
+    # File uploads still use Google Drive via the team's connected account.
+    supabase_url: str = ""
+    supabase_service_key: str = ""
+    supabase_files_table: str = "ph_files"
+
     # Google OAuth (organizer account authorizes the backend)
     google_client_id: str = ""
     google_client_secret: str = ""
+    # Optional separate OAuth client for "Sign in with Google" (ID-token flow).
+    # When empty, the Drive client above is reused. Only the client ID is
+    # needed for ID-token verification; no secret is sent to the browser.
+    google_signin_client_id: str = ""
     google_oauth_redirect_uri: str = "http://localhost:8000/api/drive/oauth/callback"
     google_token_file: str = str(PROJECT_ROOT / ".tokens" / "token.json")
 
@@ -53,6 +63,21 @@ class Settings(BaseSettings):
     # CORS / URLs
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     frontend_url: str = "http://localhost:5173"
+
+    # Email verification + transactional mail (SMTP).
+    # Leave the host empty in development: verification codes are logged and
+    # returned in dev responses instead of being emailed.
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = "ProjectHandoff <no-reply@projecthandoff.local>"
+    smtp_use_tls: bool = True
+    allow_unverified_login: bool = False
+
+    # Live backend log viewer at /logs (loopback-only, opt-in). Useful when the
+    # server runs in a background terminal, container, or another pane.
+    log_viewer: bool = False
 
     # Backups
     backup_retention: int = 20
@@ -80,6 +105,19 @@ class Settings(BaseSettings):
     @property
     def drive_configured(self) -> bool:
         return bool(self.google_client_id and self.google_client_secret)
+
+    @property
+    def supabase_configured(self) -> bool:
+        return bool(self.supabase_url.strip() and self.supabase_service_key.strip())
+
+    @property
+    def smtp_configured(self) -> bool:
+        return bool(self.smtp_host.strip())
+
+    @property
+    def google_signin_id(self) -> str:
+        """Audience for ID-token sign-in (separate client or the Drive one)."""
+        return self.google_signin_client_id.strip() or self.google_client_id.strip()
 
     @property
     def team_oauth_redirect_uri(self) -> str:

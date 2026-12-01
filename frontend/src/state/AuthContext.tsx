@@ -11,11 +11,19 @@ interface AuthState {
   canCreateTeam: boolean;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  register: (name: string, email: string, password: string, inviteToken?: string) => Promise<void>;
+  register: (name: string, email: string, password: string, inviteToken?: string) => Promise<RegisterResult>;
+  /** Persist an already-issued session (Google callback, email verification). */
+  setSession: (token: string, user: User) => Promise<void>;
   logout: () => void;
   refresh: () => Promise<void>;
   switchTeam: (teamId: string) => Promise<void>;
   completeTeam: (teamId: string, force?: boolean) => Promise<void>;
+}
+
+/** Registration may stop before sign-in when the server requires email verification. */
+export interface RegisterResult {
+  verification_required: boolean;
+  dev_code?: string;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -29,6 +37,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(!!getToken());
 
   const clearSession = useCallback(() => {
+    // Drop the token too: a rejected/expired session must not be retried on
+    // every page load (this is what "resetting the app" looks like to a user).
+    clearToken();
     setUser(null);
     setTeam(null);
     setDepartments([]);
@@ -59,6 +70,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh();
   }, [refresh]);
 
+  const setSession = useCallback(
+    async (token: string, nextUser: User) => {
+      // Persist exactly like password login does, then hydrate the team context.
+      setToken(token);
+      setUser(nextUser);
+      await refresh();
+    },
+    [refresh],
+  );
+
   const login = useCallback(
     async (email: string, password: string) => {
       const data = await api<{ token: string; user: User }>("/api/auth/login", {
@@ -66,25 +87,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         body: { email, password },
         skipAuth: true,
       });
-      setToken(data.token);
-      setUser(data.user);
-      await refresh();
+      await setSession(data.token, data.user);
     },
-    [refresh],
+    [setSession],
   );
 
   const register = useCallback(
-    async (name: string, email: string, password: string, inviteToken?: string) => {
-      const data = await api<{ token: string; user: User }>("/api/auth/register", {
+    async (name: string, email: string, password: string, inviteToken?: string): Promise<RegisterResult> => {
+      const data = await api<{
+        token?: string;
+        user?: User;
+        verification_required?: boolean;
+        dev_code?: string;
+      }>("/api/auth/register", {
         method: "POST",
         body: { name, email, password, invite_token: inviteToken ?? "" },
         skipAuth: true,
       });
-      setToken(data.token);
-      setUser(data.user);
-      await refresh();
+      if (data.token && data.user) {
+        await setSession(data.token, data.user);
+        return { verification_required: false };
+      }
+      return { verification_required: !!data.verification_required, dev_code: data.dev_code };
     },
-    [refresh],
+    [setSession],
   );
 
   const logout = useCallback(() => {
@@ -118,12 +144,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       loading,
       login,
       register,
+      setSession,
       logout,
       refresh,
       switchTeam,
       completeTeam,
     }),
-    [user, team, departments, teams, canCreateTeam, loading, login, register, logout, refresh, switchTeam, completeTeam],
+    [user, team, departments, teams, canCreateTeam, loading, login, register, setSession, logout, refresh, switchTeam, completeTeam],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

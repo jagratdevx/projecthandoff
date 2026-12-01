@@ -13,6 +13,7 @@ import {
   Moon,
   Rocket,
   Settings as SettingsIcon,
+  ShieldCheck,
   Sun,
   Users,
   X,
@@ -32,6 +33,7 @@ interface NavItem {
   icon: typeof LayoutDashboard;
   badge?: boolean;
   leadership?: boolean;
+  adminOnly?: boolean;
 }
 
 const MY_WORK_NAV: NavItem[] = [
@@ -43,6 +45,7 @@ const MY_WORK_NAV: NavItem[] = [
 ];
 
 const MORE_NAV: NavItem[] = [
+  { to: "/admin", label: "All resources", icon: ShieldCheck, adminOnly: true },
   { to: "/activity", label: "Activity", icon: History },
   { to: "/memories", label: "Memories", icon: Archive },
   { to: "/settings", label: "Settings", icon: SettingsIcon },
@@ -62,9 +65,15 @@ export function Layout() {
   const [switching, setSwitching] = useState(false);
 
   // Leadership links are hidden from the volunteer workspace; deep links still work.
+  const isAdminRole = !!user && ["owner", "admin", "teacher"].includes(user.role);
   const navGroups = [
     { label: "My work", items: MY_WORK_NAV },
-    { label: "More", items: MORE_NAV.filter((item) => !item.leadership || !volunteerMode) },
+    {
+      label: "More",
+      items: MORE_NAV.filter(
+        (item) => (!item.leadership || !volunteerMode) && (!item.adminOnly || isAdminRole),
+      ),
+    },
   ];
 
   const activeTeams = teams.filter((item) => item.state !== "removed" && item.status === "active");

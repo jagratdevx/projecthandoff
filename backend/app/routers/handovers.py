@@ -9,6 +9,7 @@ from app.schemas.api import (
     HandoverCreateIn,
     HandoverRejectIn,
     HandoverRespondIn,
+    HandoverUpdateIn,
 )
 from app.services.activity import (
     ACTION_HANDOVER_ACCEPTED,
@@ -27,6 +28,7 @@ from app.services.activity import (
 )
 from app.services.csvstore import now_iso, new_id
 from app.services.credits import HANDOVER_ACCEPTED_POINTS, award_once
+from app.services.notifications import notify
 
 router = APIRouter(prefix="/api/handovers", tags=["handovers"])
 
@@ -113,6 +115,12 @@ async def list_handovers(
         handovers = [h for h in handovers if h.get("status") == status]
     if task_id:
         handovers = [h for h in handovers if h.get("task_id") == task_id]
+    # Drafts stay private to their author until submitted.
+    if not has_full_access(user):
+        handovers = [
+            h for h in handovers
+            if h.get("status") != "draft" or h.get("previous_owner_id") == user["user_id"]
+        ]
     tasks = {t["task_id"]: t for t in await db.query("tasks", team_id)}
     users = {u["user_id"]: u for u in await db.query("users") if u.get("team_id") == team_id}
     departments = {s["department_id"]: s.get("name", "") for s in await db.query("departments", team_id)}
@@ -173,6 +181,7 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
     if department_id and department is None:
         raise HTTPException(status_code=400, detail="That department does not belong to your team")
 
+    is_draft = payload.save_as_draft
     handover = {
         "handover_id": new_id(),
         "task_id": payload.task_id,
@@ -185,12 +194,16 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
         "next_actions": payload.next_actions.strip(),
         "relevant_files": payload.relevant_files.strip(),
         "deadline": payload.deadline,
-        "status": "pending",
+        "status": "draft" if is_draft else "pending",
         "created_at": now_iso(),
         "accepted_at": "",
         "department_id": department_id,
     }
     await db.insert("handovers", handover, team_id)
+    if is_draft:
+        # Drafts stay private to the author until submitted: no proposed-owner
+        # notification and no task activity yet.
+        return handover
     if payload.notes.strip():
         await _add_task_comment(
             db, team_id, task, user["user_id"],
@@ -212,13 +225,167 @@ async def create_handover(payload: HandoverCreateIn, user: CurrentUser, db: DbDe
             description=description,
             user_id=user["user_id"],
         )
+    await notify(
+        db,
+        team_id,
+        payload.proposed_owner_id,
+        "handover_requested",
+        f"Handover requested: “{task['title']}”",
+        f"{user['name']} wants to hand this task over to you.",
+        f"/handovers/{handover['handover_id']}",
+    )
     return handover
+
+
+async def _validate_proposed_owner(
+    db: DbDep,
+    team_id: str,
+    handover: dict,
+    task: dict | None,
+    proposed_owner_id: str,
+    previous_owner_id: str,
+) -> dict:
+    users = await db.query("users")
+    proposed = next(
+        (
+            row for row in users
+            if row.get("user_id") == proposed_owner_id
+            and row.get("team_id") == team_id
+            and row.get("status") == "active"
+        ),
+        None,
+    )
+    if proposed is None:
+        raise HTTPException(status_code=400, detail="Proposed owner must be an active member of your team")
+    department_id = handover.get("department_id", "") or (task or {}).get("department_id", "")
+    if department_id and not any(
+        row.get("user_id") == proposed_owner_id
+        for row in await members_for(db, team_id, department_id)
+    ):
+        raise HTTPException(status_code=400, detail="Proposed owner must be a member of this department")
+    if proposed_owner_id == previous_owner_id:
+        raise HTTPException(status_code=400, detail="The task is already assigned to this member")
+    return proposed
+
+
+@router.patch("/{handover_id}")
+async def update_handover_draft(
+    handover_id: str, payload: HandoverUpdateIn, user: CurrentUser, db: DbDep
+) -> dict:
+    """Edit a draft handover before it is submitted (author only)."""
+    team_id = require_team(user)
+    handover = await _get_handover(db, user, handover_id)
+    if handover.get("previous_owner_id") != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only the author can edit this draft")
+    if handover.get("status") != "draft":
+        raise HTTPException(status_code=409, detail="Only draft handovers can be edited")
+
+    data = payload.model_dump(exclude_unset=True)
+    tasks = await db.query("tasks", team_id)
+    task = next((t for t in tasks if t.get("task_id") == handover["task_id"]), None)
+    proposed_owner_id = data.get("proposed_owner_id", "")
+    if proposed_owner_id:
+        await _validate_proposed_owner(
+            db, team_id, handover, task, proposed_owner_id, handover.get("previous_owner_id", "")
+        )
+
+    patch: dict = {}
+    for field in (
+        "proposed_owner_id", "completed_work", "remaining_work", "current_state",
+        "blockers", "next_actions", "relevant_files", "deadline",
+    ):
+        if field not in data:
+            continue
+        value = data[field]
+        if field == "proposed_owner_id" and not value:
+            continue
+        patch[field] = value.strip() if isinstance(value, str) else value
+    if patch:
+        await db.update("handovers", handover_id, patch, team_id)
+
+    notes = (data.get("notes") or "").strip()
+    if notes and task is not None:
+        await _add_task_comment(db, team_id, task, user["user_id"], f"Draft handover notes: {notes}")
+    return await _get_handover(db, user, handover_id)
+
+
+@router.post("/{handover_id}/submit")
+async def submit_handover_draft(handover_id: str, user: CurrentUser, db: DbDep) -> dict:
+    """Publish a draft handover, running the normal notify/activity steps."""
+    team_id = require_team(user)
+    handover = await _get_handover(db, user, handover_id)
+    if handover.get("previous_owner_id") != user["user_id"]:
+        raise HTTPException(status_code=403, detail="Only the author can submit this draft")
+    if handover.get("status") != "draft":
+        raise HTTPException(
+            status_code=409,
+            detail=f"This handover is {handover.get('status')} and cannot be submitted",
+        )
+
+    tasks = await db.query("tasks", team_id)
+    task = next((t for t in tasks if t.get("task_id") == handover["task_id"]), None)
+    if task is None:
+        raise HTTPException(status_code=404, detail="The task for this handover no longer exists")
+    proposed = await _validate_proposed_owner(
+        db, team_id, handover, task,
+        handover.get("proposed_owner_id", ""), handover.get("previous_owner_id", ""),
+    )
+    if any(
+        row.get("handover_id") != handover_id
+        and row.get("task_id") == handover["task_id"]
+        and row.get("status") in ("pending", "clarification_requested")
+        for row in await db.query("handovers", team_id)
+    ):
+        raise HTTPException(status_code=409, detail="This task already has an open handover")
+
+    def publish(rows: list[dict]) -> list[dict]:
+        for row in rows:
+            if row.get("handover_id") == handover_id:
+                row["status"] = "pending"
+        return rows
+
+    await db.mutate("handovers", publish, team_id)
+
+    department_id = handover.get("department_id", "") or task.get("department_id", "")
+    department = await get_department(db, team_id, department_id) if department_id else None
+    description = f"{user['name']} requested a handover of “{task['title']}” to {proposed['name']}"
+    if department:
+        await log_department_activity(
+            db, team_id=team_id, department_id=department_id,
+            action=ACTION_DEPARTMENT_HANDOVER_REQUESTED,
+            description=description,
+            summary=f"“{department.get('name', 'Department')}”: handover of “{task['title']}” requested",
+            user_id=user["user_id"], project_id=task.get("project_id", ""), task_id=task["task_id"],
+        )
+    else:
+        await log_activity(
+            db, team_id=team_id, project_id=task.get("project_id", ""), task_id=task["task_id"],
+            action=ACTION_HANDOVER_REQUESTED,
+            description=description,
+            user_id=user["user_id"],
+        )
+    await notify(
+        db,
+        team_id,
+        handover.get("proposed_owner_id", ""),
+        "handover_requested",
+        f"Handover requested: “{task['title']}”",
+        f"{user['name']} wants to hand this task over to you.",
+        f"/handovers/{handover_id}",
+    )
+    return await _get_handover(db, user, handover_id)
 
 
 @router.get("/{handover_id}")
 async def get_handover(handover_id: str, user: CurrentUser, db: DbDep) -> dict:
     team_id = require_team(user)
     handover = await _get_handover(db, user, handover_id)
+    if (
+        handover.get("status") == "draft"
+        and handover.get("previous_owner_id") != user["user_id"]
+        and not has_full_access(user)
+    ):
+        raise HTTPException(status_code=404, detail="Handover not found")
     tasks = await db.query("tasks", team_id)
     task = next((t for t in tasks if t.get("task_id") == handover["task_id"]), None)
     comments = (

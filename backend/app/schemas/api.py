@@ -49,6 +49,22 @@ class LoginIn(BaseModel):
     password: str
 
 
+class GoogleSignInIn(BaseModel):
+    """The ID token (and browser nonce) returned by Google Identity Services."""
+
+    id_token: str = Field(min_length=20, max_length=8000)
+    nonce: str = Field(default="", max_length=200)
+
+
+class EmailVerifyIn(BaseModel):
+    email: str
+    code: str = Field(min_length=4, max_length=12)
+
+
+class EmailResendIn(BaseModel):
+    email: str
+
+
 class PasswordChangeIn(BaseModel):
     current_password: str
     new_password: str = Field(min_length=8, max_length=128)
@@ -226,11 +242,19 @@ class GigCreateIn(BaseModel):
     requirements: str = Field(default="", max_length=4000)
     points: int = Field(ge=1, le=100)
     department_id: str = ""
+    # Optional scheduling/effort hints so volunteers can choose realistically.
+    deadline: str = ""
+    effort: str = Field(default="", max_length=80)
 
-    @field_validator("title", "description", "requirements", "department_id")
+    @field_validator("title", "description", "requirements", "department_id", "effort")
     @classmethod
     def strip(cls, v: str) -> str:
         return v.strip()
+
+    @field_validator("deadline")
+    @classmethod
+    def valid_date(cls, v: str) -> str:
+        return _norm_date(v)
 
 
 # ----------------------------- credits -----------------------------
@@ -270,6 +294,28 @@ class HandoverCreateIn(BaseModel):
     deadline: str = ""
     notes: str = Field(default="", max_length=2000)
     department_id: str = ""
+    # Draft handovers can be saved with only a title/remaining work and are not
+    # visible to the proposed owner until explicitly submitted.
+    save_as_draft: bool = False
+
+    @field_validator("deadline")
+    @classmethod
+    def valid_date(cls, v: str) -> str:
+        return _norm_date(v)
+
+
+class HandoverUpdateIn(BaseModel):
+    """Edit a draft handover before submitting it."""
+
+    proposed_owner_id: str = ""
+    completed_work: str = Field(default="", max_length=4000)
+    remaining_work: str = Field(default="", max_length=4000)
+    current_state: str = Field(default="", max_length=4000)
+    blockers: str = Field(default="", max_length=4000)
+    next_actions: str = Field(default="", max_length=4000)
+    relevant_files: str = Field(default="", max_length=1000)
+    deadline: str = ""
+    notes: str = Field(default="", max_length=2000)
 
     @field_validator("deadline")
     @classmethod

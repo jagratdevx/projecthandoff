@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { Archive, Award, Check, Copy, ExternalLink, FolderOpen, KeyRound, Link2, RefreshCw, Send, Share2, Trash2, UserPlus } from "lucide-react";
+import { Archive, Award, Check, Cloud, Copy, ExternalLink, FolderOpen, KeyRound, Link2, RefreshCw, Send, Share2, Trash2, UserPlus } from "lucide-react";
 import { api, ApiError } from "../api/client";
 import type { CreditEntry, CreditsDashboard, Invitation, Team, TeamCodeStatus, TeamDriveStatus, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
@@ -103,11 +103,22 @@ export function TeamPage() {
 
   const [teamForm, setTeamForm] = useState({ name: "", description: "", drive_client_id: "", drive_client_secret: "" });
   const [redirectUri, setRedirectUri] = useState("");
+  const [storageMode, setStorageMode] = useState<string>("");
+  const [driveConnectOpen, setDriveConnectOpen] = useState(false);
+  const [driveConnectForm, setDriveConnectForm] = useState({ client_id: "", client_secret: "" });
+  const [connectingDrive, setConnectingDrive] = useState(false);
+  const [repairingDrive, setRepairingDrive] = useState(false);
   useEffect(() => {
     api<{ redirect_uri: string }>("/api/teams/drive/oauth/defaults")
       .then((d) => setRedirectUri(d.redirect_uri))
       .catch(() => {});
+    // Supabase deployments store data in Postgres, so Drive is only needed for
+    // file uploads and can be connected at creation or later.
+    api<{ storage_mode?: string }>("/api/setup/status", { skipAuth: true })
+      .then((d) => setStorageMode(d.storage_mode ?? ""))
+      .catch(() => {});
   }, []);
+  const driveOptional = storageMode === "supabase";
 
   const [editOpen, setEditOpen] = useState(false);
   const [editForm, setEditForm] = useState({ name: "", description: "" });
@@ -174,21 +185,29 @@ export function TeamPage() {
               <Textarea value={teamForm.description} onChange={(e) => setTeamForm({ ...teamForm, description: e.target.value })} placeholder="What does this team do?" />
             </Field>
             <div className="rounded-lg border border-brand-200 bg-brand-50/60 p-3.5 dark:border-brand-900 dark:bg-brand-950/40">
-              <p className="mb-3 text-sm font-medium text-brand-900 dark:text-brand-200">
-                Connect your Google Drive — all team files live in a folder you own
+              <p className="mb-1 text-sm font-medium text-brand-900 dark:text-brand-200">
+                {driveOptional
+                  ? "Optional: connect Google Drive for team files"
+                  : "Connect your Google Drive — all team files live in a folder you own"}
               </p>
+              {driveOptional && (
+                <p className="mb-3 text-xs leading-relaxed text-brand-800/80 dark:text-brand-200/80">
+                  Your team’s tasks and data already work without this. Drive only stores uploaded files, and you can
+                  connect it later from this page. Add an OAuth client below to connect now.
+                </p>
+              )}
               <div className="space-y-3">
-                <Field label="Google OAuth client ID">
+                <Field label={driveOptional ? "Google OAuth client ID (optional)" : "Google OAuth client ID"}>
                   <Input
-                    required
+                    required={!driveOptional}
                     value={teamForm.drive_client_id}
                     onChange={(e) => setTeamForm({ ...teamForm, drive_client_id: e.target.value })}
                     placeholder="1234….apps.googleusercontent.com"
                   />
                 </Field>
-                <Field label="Google OAuth client secret">
+                <Field label={driveOptional ? "Google OAuth client secret (optional)" : "Google OAuth client secret"}>
                   <Input
-                    required
+                    required={!driveOptional}
                     type="password"
                     value={teamForm.drive_client_secret}
                     onChange={(e) => setTeamForm({ ...teamForm, drive_client_secret: e.target.value })}
@@ -208,10 +227,13 @@ export function TeamPage() {
               </div>
             </div>
             <Button type="submit" loading={saving} className="w-full">
-              <UserPlus className="h-4 w-4" aria-hidden /> Create team &amp; connect Drive
+              <UserPlus className="h-4 w-4" aria-hidden /> {driveOptional ? "Create team" : "Create team & connect Drive"}
             </Button>
             <p className="text-center text-xs text-stone-500">
-              Members never need a Google account for this — only you, once. Have an invite link instead? Open it and register there.
+              {driveOptional
+                ? "You can connect or change Drive at any time from this page."
+                : "Members never need a Google account for this — only you, once."}{" "}
+              Have an invite link instead? Open it and register there.
             </p>
           </form>
         </Card>
@@ -273,7 +295,7 @@ export function TeamPage() {
   const members = data?.members ?? [];
   const drive = driveStatus ?? null;
   const needsFolderLink =
-    isAdmin && !!drive?.connected && !drive.via_host && !team.drive_folder_id;
+    isAdmin && !!drive && !team.drive_folder_id;
 
   const linkFolder = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -299,6 +321,42 @@ export function TeamPage() {
       window.location.href = result.authorize_url;
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Reconnect failed");
+    }
+  };
+
+  /** First-time Drive connection for a team created without one (Supabase mode). */
+  const connectDrive = async (event: React.FormEvent) => {    event.preventDefault();
+    setConnectingDrive(true);
+    try {
+      await api(`/api/teams/${team.team_id}/drive/connect`, {
+        method: "POST",
+        body: {
+          client_id: driveConnectForm.client_id,
+          client_secret: driveConnectForm.client_secret,
+          redirect_uri: redirectUri,
+        },
+      });
+      const result = await api<{ authorize_url: string }>(`/api/teams/${team.team_id}/drive/reconnect`, { method: "POST" });
+      window.location.href = result.authorize_url;
+    } catch (err) {
+      toast.push("error", err instanceof Error ? err.message : "Could not start the Drive connection");
+    } finally {
+      setConnectingDrive(false);
+    }
+  };
+
+  /** Re-point already-uploaded files at the linked folder (safe to repeat). */
+  const repairDrive = async () => {
+    setRepairingDrive(true);
+    try {
+      await api(`/api/teams/${team.team_id}/drive/repair`, { method: "POST" });
+      toast.push("success", "Moved the team's files into its Drive folder");
+      void reload();
+      reloadDriveStatus();
+    } catch (err) {
+      toast.push("error", err instanceof Error ? err.message : "Could not move the files");
+    } finally {
+      setRepairingDrive(false);
     }
   };
 
@@ -496,13 +554,18 @@ export function TeamPage() {
           </div>
         </Card>
       )}
-      {drive?.storage_mode === "drive" && (
+      {drive && (drive.storage_mode === "drive" || drive.storage_mode === "supabase") && (
         <Card className="mb-6">
           <CardHeader
             title="Google Drive"
             action={
               isAdmin && (
                 <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+                  {!drive.connected && !drive.client_configured && (
+                    <Button variant="secondary" className="w-full sm:w-auto" onClick={() => setDriveConnectOpen(true)}>
+                      <Cloud className="h-4 w-4" aria-hidden /> Connect Google Drive
+                    </Button>
+                  )}
                   {drive.connected && (
                     <Button variant="secondary" className="w-full sm:w-auto" onClick={() => { setFolderForm({ drive_folder_url: team.drive_folder_url ?? "" }); setFolderOpen(true); }}>
                       <FolderOpen className="h-4 w-4" aria-hidden /> {team.drive_folder_id ? "Change folder" : "Link folder"}
@@ -516,6 +579,11 @@ export function TeamPage() {
                   {drive.connected && team.drive_folder_id && (
                     <Button variant="secondary" className="w-full sm:w-auto" onClick={() => void shareFolder()}>
                       <Share2 className="h-4 w-4" aria-hidden /> Share with all members
+                    </Button>
+                  )}
+                  {drive.connected && team.drive_folder_id && (
+                    <Button variant="secondary" className="w-full sm:w-auto" onClick={() => void repairDrive()} loading={repairingDrive}>
+                      <RefreshCw className="h-4 w-4" aria-hidden /> Move files into folder
                     </Button>
                   )}
                 </div>
@@ -534,7 +602,9 @@ export function TeamPage() {
               <p className="text-sm text-amber-600 dark:text-amber-400">
                 {drive.client_configured
                   ? "Google Drive is not connected yet — reconnect to store the team's files in your own Drive folder."
-                  : "This team was created without a Google Drive connection (legacy). Data is stored on the app server."}
+                  : drive?.storage_mode === "supabase"
+                    ? "No Drive folder connected. Tasks and data work normally; connect Drive to store uploaded files in your own Google Drive."
+                    : "This team was created without a Google Drive connection (legacy). Data is stored on the app server."}
               </p>
             )}
 
@@ -565,6 +635,12 @@ export function TeamPage() {
                 <Button type="submit" loading={linking}>
                   <Link2 className="h-4 w-4" aria-hidden /> Link folder
                 </Button>
+                {!drive?.connected && (
+                  <p className="w-full text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+                    You can save the folder now. Authorize Google Drive (button above) before uploading files — the
+                    folder is used as soon as access is granted.
+                  </p>
+                )}
               </form>
             ) : null}
 
@@ -820,6 +896,46 @@ export function TeamPage() {
       </Modal>
 
       {/* Invite modal */}
+      <Modal open={driveConnectOpen} onClose={() => setDriveConnectOpen(false)} title="Connect Google Drive">
+        <form onSubmit={(event) => void connectDrive(event)} className="space-y-4">
+          <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
+            Optional. Your team’s tasks and data live in Supabase; Google Drive only stores uploaded files in a folder
+            you own. You’ll approve access once.
+          </p>
+          <Field label="Google OAuth client ID">
+            <Input
+              required
+              value={driveConnectForm.client_id}
+              onChange={(e) => setDriveConnectForm({ ...driveConnectForm, client_id: e.target.value })}
+              placeholder="1234….apps.googleusercontent.com"
+            />
+          </Field>
+          <Field label="Google OAuth client secret">
+            <Input
+              required
+              type="password"
+              value={driveConnectForm.client_secret}
+              onChange={(e) => setDriveConnectForm({ ...driveConnectForm, client_secret: e.target.value })}
+              placeholder="GOCSPX-…"
+            />
+          </Field>
+          <div className="text-xs text-stone-600 dark:text-stone-400">
+            <p className="font-medium">Authorized redirect URI in Google Cloud:</p>
+            <code className="mt-1 block break-all rounded bg-stone-100 px-2 py-1 font-mono text-[11px] dark:bg-stone-800">
+              {redirectUri || "loading…"}
+            </code>
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setDriveConnectOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={connectingDrive}>
+              Continue to Google
+            </Button>
+          </div>
+        </form>
+      </Modal>
+
       <Modal open={inviteOpen} onClose={() => setInviteOpen(false)} title="Invite a member">
         <form onSubmit={sendInvite} className="space-y-4">
           <Field label="Email">

@@ -259,6 +259,9 @@ def test_factory_rejects_auto_without_token(tmp_path, monkeypatch,):
         allow_local_storage=False,
         google_token_file=str(tmp_path / "missing.json"),
         local_data_dir=str(tmp_path / "data"),
+        # Never inherit a developer's real Supabase project from the ambient .env.
+        supabase_url="",
+        supabase_service_key="",
     )
     with pytest.raises(RuntimeError) as exc:
         create_drive_backend(settings)
@@ -288,6 +291,10 @@ def test_factory_selects_drive_with_token_file(tmp_path):
         storage_mode="auto",
         google_token_file=str(token_file),
         local_data_dir=str(tmp_path / "data"),
+        # Isolate from a developer's .env: auto must fall through to the host
+        # Drive token when no Supabase project is configured.
+        supabase_url="",
+        supabase_service_key="",
     )
     backend = create_drive_backend(settings)
     assert isinstance(backend, GoogleDriveBackend)

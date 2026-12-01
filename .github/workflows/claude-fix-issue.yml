@@ -4,15 +4,15 @@ name: Claude fixes issues
 # verified and opened as a pull request. Nothing is merged automatically.
 #
 # Triggers:
-#   * a maintainer adds the `claude-fix` label to ANY issue, or
-#   * a new issue carries `bug` (the bug template applies it automatically).
+#   * a maintainer adds the `claude-fix` label to ANY issue. The bug template
+#     applies it at creation, so filing a bug is enough.
 #
 # Required repository secret: ANTHROPIC_API_KEY
 # Required labels (create once under Issues → Labels): bug, claude-fix, needs-human
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [labeled]
 
 permissions:
   contents: write
@@ -25,9 +25,7 @@ concurrency:
 
 jobs:
   fix:
-    if: |
-      (github.event.action == 'labeled' && github.event.label.name == 'claude-fix') ||
-      (github.event.action == 'opened' && contains(github.event.issue.labels.*.name, 'bug'))
+    if: github.event.label.name == 'claude-fix'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     env:

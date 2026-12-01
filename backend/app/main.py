@@ -5,11 +5,12 @@ import logging
 from contextlib import asynccontextmanager
 from uuid import uuid4
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 
+from app import logbuffer
 from app.config import PROJECT_ROOT, Settings
 from app.routers import (
     activity as activity_router,
@@ -22,8 +23,10 @@ from app.routers import (
     departments as departments_router,
     sync as sync_router,
     events as events_router,
+    export as export_router,
     gigs as gigs_router,
     handovers as handovers_router,
+    notifications as notifications_router,
     projects as projects_router,
     tasks as tasks_router,
     teams as teams_router,
@@ -55,6 +58,8 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
     # isolated and never read a developer's cached production data.
     use_default_cache = settings is None and backend is None
     settings = settings or Settings()
+    if settings.log_viewer:
+        logbuffer.install()
     # First-run wizard: restore client credentials entered through the UI.
     from app.routers.setup import load_stored_client
 
@@ -66,14 +71,25 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
             await app.state.db.init()
             await app.state.db.backfill_membership_data()
             await app.state.db.backfill_project_scope_data()
+            # Team Drive folder mappings are authoritative in the app's data
+            # store (Supabase/Drive), not in a Drive-side registry file. Without
+            # this, a restart loses every anchor and uploads land outside the
+            # team's folder.
+            try:
+                for team in await app.state.db.query("teams"):
+                    folder_id = team.get("drive_folder_id", "")
+                    if folder_id:
+                        await app.state.backend.set_team_root(team["team_id"], folder_id)
+            except Exception as exc:  # noqa: BLE001 — never block startup
+                logger.warning("Team Drive folder mapping restore skipped: %s", exc)
             if app.state.backend.mode == "drive":
                 await sync_resource_sharing(app.state.db)
             logger.info("Storage initialized (mode=%s)", app.state.backend.mode)
             if app.state.backend.mode == "local":
                 logger.warning(
                     "*** LOCAL DEVELOPMENT MODE *** Data is stored in plain files on this "
-                    "machine, NOT in Google Drive. Set PH_STORAGE_MODE=drive and complete "
-                    "OAuth for production use."
+                    "machine, NOT in Google Drive or Supabase. Set PH_STORAGE_MODE=drive or "
+                    "configure PH_SUPABASE_URL / PH_SUPABASE_SERVICE_KEY for production use."
                 )
         except Exception as exc:  # app still starts; endpoints report 5xx
             logger.error("Storage initialization failed: %s", exc)
@@ -115,8 +131,15 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
 
     if backend is None:
         backend = create_drive_backend(settings)
-    if persistent_cache_path is None and use_default_cache and getattr(backend, "mode", "") == "drive":
-        persistent_cache_path = PROJECT_ROOT / ".cache" / "read_cache.json"
+    if persistent_cache_path is None and use_default_cache and getattr(backend, "mode", "") in {
+        "drive",
+        "supabase",
+    }:
+        # Key the cache by storage backend: switching Supabase ↔ Drive ↔ local
+        # must never serve rows cached from a different dataset.
+        persistent_cache_path = (
+            PROJECT_ROOT / ".cache" / f"read_cache-{getattr(backend, 'mode', 'unknown')}.json"
+        )
     db = CsvStore(
         backend,
         backup_retention=settings.backup_retention,
@@ -206,8 +229,10 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
     app.include_router(tasks_router.comments_router)
     app.include_router(gigs_router.router)
     app.include_router(handovers_router.router)
+    app.include_router(notifications_router.router)
     app.include_router(events_router.router)
     app.include_router(events_router.departments_router)
+    app.include_router(export_router.router)
     app.include_router(attachments_router.router)
     app.include_router(activity_router.router)
     app.include_router(archive_router.router)
@@ -219,6 +244,30 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
     @app.get("/api/health", tags=["health"])
     async def health() -> dict:
         return {"status": "ok", "storage_mode": app.state.backend.mode, "time": now_iso()}
+
+    # ------------------------------------------------------------------ #
+    # Live log viewer (opt-in, loopback only)                             #
+    # ------------------------------------------------------------------ #
+    _loopback_hosts = {"127.0.0.1", "::1", "localhost", "testclient"}
+
+    def _logs_allowed(request: Request) -> bool:
+        if not settings.log_viewer:
+            return False
+        host = request.client.host if request.client else ""
+        return host in _loopback_hosts
+
+    @app.get("/logs", include_in_schema=False)
+    async def logs_page(request: Request) -> HTMLResponse:
+        if not _logs_allowed(request):
+            raise HTTPException(status_code=404, detail="Not found")
+        return HTMLResponse(logbuffer.LOG_VIEWER_HTML)
+
+    @app.get("/api/logs", include_in_schema=False)
+    async def logs_json(request: Request, after: int = 0) -> dict:
+        if not _logs_allowed(request):
+            raise HTTPException(status_code=404, detail="Not found")
+        lines, last = logbuffer.LOG_BUFFER.since(max(0, after))
+        return {"lines": lines, "next": last}
 
     return app
 

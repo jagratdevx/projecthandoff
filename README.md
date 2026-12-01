@@ -1,8 +1,8 @@
 # ProjectHandoff
 
-A production-quality team coordination web app for student clubs — with a **structured task handover** workflow as its headline feature. Built with a React + TypeScript frontend and a FastAPI backend that uses **Google Drive as its only persistent store** (CSV files are the source of truth; uploads live in Drive folders).
+A production-quality team coordination web app for student clubs — with a **structured task handover** workflow as its headline feature. Built with a React + TypeScript frontend and a FastAPI backend that stores **structured data in Supabase Postgres** and **uploaded files in each team's own Google Drive folder**.
 
-> **Why Drive?** The team's data (members, projects, tasks, handovers, events, uploads) lives inside the team's own Google Drive. There is no server-side database: every record is a row in a CSV file, every upload is a Drive file, and the team owns all of it.
+> **Why this split?** Tasks, members, handovers and every other table live in Supabase, so the app is fast and needs no Drive round-trip for a page load. Uploaded files and CSV snapshots live in the team's own Drive, so the club's artifacts stay browsable in Drive and survive any database reset. Google Drive mode (all data as CSV files in Drive) and an explicit local mode still work.
 
 ---
 
@@ -15,37 +15,39 @@ ProjectHandoff turns "handing over" into a **first-class, structured workflow** 
 - Work is tracked as **tasks** with owners, deadlines and states — so "what's left?" always has an answer.
 - When someone can't continue, they fill a **structured handover record** (completed work, remaining work, blockers, next actions, files…) and the receiver must explicitly **accept** it. Nothing silently changes hands.
 - Every action lands in a **team activity feed** — an audit trail of who did what, when.
-- And the club **owns its own data**: everything lives in a Google Drive folder the team controls, shared with the members. If the app server dies tomorrow, the data is still sitting in Drive as plain, readable CSVs and files. No vendor lock-in, no database server to maintain, no hosting fees for storage.
+- And the club **owns its own data**: structured rows live in the team's Supabase project, and files live in a Drive folder the club controls. Reset the database and the files are still there; lose the Drive connection and the tasks still work. No vendor lock-in, and every table exports to CSV.
 
 It is deliberately built to be run by *one person with a Google account and one small server* (a laptop, a Raspberry Pi, a free-tier VM) — not by a DevOps team.
 
 ### The storage philosophy, in one paragraph
 
-Most apps put your data in someone else's database and give you an export button as an afterthought. ProjectHandoff inverts that: **Google Drive is the database**. CSV tables are human-readable, openable in Excel/Sheets, and backed up automatically on every write. Uploads are ordinary Drive files in the team's own folder, visible in Drive's normal UI. Members get real Drive access to the team folder — the app coordinates, but the club's files are never locked inside it.
+Most apps put your data in someone else's database and give you an export button as an afterthought. ProjectHandoff splits the two concerns deliberately: **Supabase stores the structured tables** (one row per table in `ph_files`, written on every action with an atomic revision check), while **Google Drive stores the files** in the team's own folder. CSV exports remain available for every table, and members get real Drive access to the team's `Resources/` folder. The old all-CSV-in-Drive mode is still supported with `PH_STORAGE_MODE=drive`.
 
 ---
 
 ## Features
 
-- **Accounts & teams** — register, log in, create a team, invite members via single-use 7-day invite links (email must match on registration), or share a reusable team code; role management (owner / admin / coordinator / member).
+- **Accounts & teams** — register with email **verified by a one-time code** (SMTP optional; the code is shown in development), sign in with **Google** or email/password, create a team, invite members via single-use 7-day invite links, or share a reusable team code; role management (owner / admin / coordinator / member). Google and Drive can share one OAuth client or use separate ones (`PH_GOOGLE_SIGNIN_CLIENT_ID`).
 - **Join with a team code** — owners/admins generate a reusable 8-character uppercase code. Volunteers register or accept it from an existing account with no email match; the code stays valid until revoked and is stored as a keyed hash, never plain text.
-- **Gig board** — a volunteer-first list of one-off work. Owners, admins, council/teachers and a department's coordinator post gigs with their own point value; any team member can claim open work, the claimant submits it, and a reviewer approves it to award the configured points once. Reopening clears the claim without creating another award.
-- **Credits & exceptional awards** — a team ledger records every point source: finishing a task (10), accepting a handover (5), an approved gig (its configured points), and a manual **exceptional-work award** for anything that falls outside the board. Full access can award any active member; a department coordinator can award only members of their own department. Deterministic IDs prevent double awards, `/api/dashboard/credits` ranks the team, and `my_points` appears on the dashboard.
+- **Gig board** — a volunteer-first list of one-off work with points, deadline and estimated effort, filterable by department and sortable by points/newest. Claiming a gig **creates a linked task** in Tasks; submitting moves it to *Under Review*, approval to *Completed*. A claimed gig with no progress for **48 hours** reopens to the community while the claimant keeps their task, and the claimant is notified.
+- **In-app notifications** — status-request decisions, handovers, gig submissions and expiring claims land in a per-member inbox with unread badges; a bell on the dashboard shows recent items.
+- **Credits & exceptional awards** — a team ledger records every point source: finishing a task (10), accepting a handover (5), an approved gig (its configured points), and a manual **exceptional-work award**. Deterministic IDs prevent double awards, `/api/dashboard/credits` ranks the team, and `my_points` appears on the dashboard.
+- **All-resources admin view** — owners, admins and teachers get `/admin`: one searchable, sortable table view of gigs, tasks, handovers, departments, members and credits, with links to each item. Volunteers never see the page or its nav entry.
 - **Departments** — admins create uniquely named groups inside an event from the **Events → Departments** tab. Each one gets a human-readable folder inside the team's Drive folder, so a teacher browsing Drive sees names instead of IDs. Removing a department keeps its folder and files.
 - **Department roles** — invite links carry a coordinator or volunteer role for a specific department, and admins/coordinators can change roles after someone joins. Existing signed-in accounts can accept the same invite directly from the join link.
 - **Event-scoped work** — tasks and handovers belong to events and their departments. Coordinators see and manage their own department; volunteers see only their department's work.
 - **Council & teachers** — `council` and `teacher` roles have full read/write access alongside owners and admins; teachers can promote others. Department coordinators can approve scoped handovers.
 - **Event completion & memories** — an owner or teacher can mark a main team complete. Its logs and Drive files stay readable as memories, but the whole team becomes read-only. Members can then create a new main team.
 - **Account reset** — Settings has a guarded reset that detaches an account from teams if it gets into a bad state, without deleting its history or files.
-- **Bring-your-own Drive, per team** — at team creation the creator pastes their *own* Google OAuth client and connects their *own* Google account once; the team's folder link pins all the team's files and data tables inside their Drive. Members get writer access only to the team's `Resources/` folder, never to `AppData/`, `Backups/`, or the CSV files (revoked when they're removed). Members never see Google anything — they just log in. Multi-tenant ready: every team owns its credentials, its folder and its data.
-- **Tasks** — full task lifecycle (Not Started → In Progress → Blocked → Under Review → Completed), assignees, deadlines, priorities, version-stamped updates, comments, attachments.
-- **Structured handovers** — the core feature. A task owner hands a task to a teammate by filling a structured handover record: *completed work, remaining work, current state, blockers, next actions, relevant files, notes*. The proposed owner can **accept**, **reject** (with reason), or **request clarification**; the previous owner can **respond** or **cancel**. Every step is logged on the task as comments and in the team activity feed. Acceptance reassigns the task and bumps its version.
+- **Optional Drive, per team** — teams work fully without Drive (data in Supabase); connecting Drive is only needed for uploads. At creation or later from the Team page, the owner pastes their *own* Google OAuth client and authorizes their account once, then links the team's folder. A **Move files into folder** action repairs uploads that landed before the folder was known. Members get writer access only to `Resources/`, never `AppData/`, `Backups/` or the CSV backups.
+- **Tasks** — full lifecycle (Not Started → In Progress → Blocked → Under Review → Completed), assignees, deadlines, priorities, version-stamped updates, comments, attachments. One-tap status-change requests, a coordinator approval queue, saved filters, bulk assign/reassign, overdue/due-soon badges, and a “From gig” badge on claimed gigs.
+- **Structured handovers** — the core feature. A task owner fills a structured record: *completed work, remaining work, current state, blockers, next actions, files, notes*. **Save as draft**, use starter templates, then send. The proposed owner can **accept**, **reject**, or **request clarification**; the previous owner can **respond** or **cancel**. Acceptance reassigns the task and bumps its version.
 - **Events & departments** — events (fairs, competitions) split into departments (logistics, sponsors, tech…) with coordinators, members and per-department progress.
-- **Attachments** — upload files to tasks, projects or events (type/size validated, stored in Drive folders).
+- **Attachments** — upload files to tasks, projects or events (type/size validated, stored in the team's Drive folder).
 - **Activity feed** — audit-style, reverse-chronological log of everything happening in the team.
-- **Dashboard** — open tasks, pending handovers, upcoming/overdue deadlines, team size, recent activity.
-- **Live-sync UX** — data refreshes right after your actions and polls the server every 10–15 s; a sync indicator shows transport health and the last successful sync. Requests for the screen you're on are prioritized over background syncing, and failed syncs retry themselves with backoff.
-- **Bring-your-own Google Drive** — each team connects its own Google account once at team creation; members never see a Google prompt.
+- **Dashboard** — personal-first: my open tasks, status changes awaiting approval, handovers needing a response, open gigs and my credits, with team-wide statistics moved below.
+- **CSV export & live logs** — download any team table as a CSV snapshot from Settings; `PH_LOG_VIEWER=true` serves a live, secret-masked backend log at `/logs`.
+- **Live-sync UX** — data refreshes right after your actions and polls the server every 10–15 s; a sync indicator shows transport health and the last successful sync. Failed syncs retry with backoff.
 - **Light/dark theme**, responsive layout, accessible controls.
 
 ## Stack
@@ -54,12 +56,43 @@ Most apps put your data in someone else's database and give you an export button
 | --- | --- |
 | Frontend | React 18, TypeScript, Vite, Tailwind CSS, React Router, lucide-react |
 | Backend | Python 3.14, FastAPI, Pydantic / pydantic-settings, google-api-python-client |
-| Storage | Google Drive (each team's own account) — CSV data tables + upload folders. Optional single-organizer "host" mode and an explicit local-mode fallback for development. |
+| Storage | **Supabase Postgres** for structured tables (`ph_files`), **each team's Google Drive** for uploads and CSV snapshots. Optional all-in-Drive mode and an explicit local-mode fallback. |
 | Tests | pytest (backend), `tsc --noEmit` + production Vite build (frontend) |
 
 ---
 
 ## Quickstart (local development)
+
+### 0. Configure everything with one command (macOS, Linux, Windows)
+
+After installing the backend dependencies, run this from `ProjectHandoff/` with any Python 3:
+
+```bash
+python scripts/setup_env.py
+```
+
+It creates `.env` from `.env.example`, asks only for the values that matter (Supabase URL + secret key, the Google OAuth client used for **both** sign-in and Drive, and optional SMTP), generates a strong `PH_SECRET_KEY`, and never prints secrets back. It is plain standard-library Python, so the same command works on every platform.
+
+```bash
+# Non-interactive / CI-friendly:
+python scripts/setup_env.py --supabase-url https://xxxx.supabase.co \
+  --supabase-service-key sb_secret_... \
+  --google-client-id ....apps.googleusercontent.com \
+  --google-client-secret GOCSPX-...
+
+python scripts/setup_env.py --yes      # keep the current/default values
+python scripts/setup_env.py --check    # verify the Supabase table is reachable
+```
+
+On macOS, the system Python sometimes lacks a CA bundle; if `--check` reports a TLS error, use the backend venv (`backend/.venv/bin/python scripts/setup_env.py --check`; Windows: `backend\.venv\Scripts\python.exe scripts\setup_env.py --check`).
+
+**Google sign-in and Google Drive use the same OAuth client** — there is no second API key. Only `PH_GOOGLE_CLIENT_ID` (public, sent to the browser) and `PH_GOOGLE_CLIENT_SECRET` (server-only) are needed. Register these redirect URIs on the client:
+
+- `http://localhost:5173/auth/google` (sign-in)
+- `http://localhost:8000/api/drive/oauth/callback`
+- `http://localhost:8000/api/teams/drive/oauth/callback`
+
+Without them the Google button stays hidden and Drive is unavailable; email/password and Supabase data still work.
 
 ### 1. Backend
 
@@ -67,7 +100,7 @@ Most apps put your data in someone else's database and give you an export button
 cd ProjectHandoff/backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
-cp ../.env.example ../.env   # set PH_STORAGE_MODE=drive for production; teams bring their own Google credentials at team creation
+cp ../.env.example ../.env   # or, preferred cross-platform: python ../scripts/setup_env.py
 ```
 
 For **development without Google credentials** (explicit, opt-in local mode):
@@ -97,6 +130,10 @@ npm run dev       # http://localhost:5173, /api proxied to http://localhost:8000
 ```
 
 Other scripts: `npm run check` (typecheck), `npm run build` (typecheck + production bundle in `dist/`).
+
+### Live backend logs in the browser
+
+Set `PH_LOG_VIEWER=true` (on by default for local development in the generated `.env`) and open **http://localhost:8000/logs**. It shows the last 1,000 backend/uvicorn lines with filtering and pause, auto-refreshing every 1.5 s. The viewer is loopback-only and masks Supabase keys, Google secrets, and JWTs before display; disable it with `PH_LOG_VIEWER=false` on shared or public hosts.
 
 ---
 
@@ -203,11 +240,12 @@ Admins can adjust any member's role (except nobody can create a second owner), a
 
 The **Gig board** is for one-off jobs that do not belong to a project task — staffing a signup desk, painting a banner, chasing a supplier.
 
-- **Post a gig** — full-access roles (owner/admin/council/teacher) or a department coordinator can create one with a title, description, optional department and its **point value**. Points must be positive, and any department must belong to the team.
-- **Claim** — any active team member can claim an **open** gig. A gig has one claimant at a time, and a second claim is rejected.
-- **Submit** — only the claimant can mark claimed work as submitted.
-- **Approve** — a reviewer checks the work. Approval pays the gig's configured points to the claimant exactly once, even if approve is retried.
+- **Post a gig** — full-access roles (owner/admin/council/teacher) or a department coordinator can create one with a title, description, optional department, **points**, an optional **deadline** and **estimated effort**.
+- **Claim** — any active team member can claim an **open** gig. The claim creates a linked task assigned to the claimant (`gig_id` on the task), so it shows up in Tasks as real work. A second claim is rejected.
+- **Submit** — only the claimant can mark claimed work as submitted; the linked task moves to **Under Review** and reviewers are notified.
+- **Approve** — a reviewer checks the work. Approval pays the gig's configured points to the claimant exactly once and completes the linked task.
 - **Reopen** — clears the claim, returns the gig to **open**, and never creates a credit entry by itself. Approved work keeps the award it already earned.
+- **48-hour inactivity** — a claimed gig with no task progress for 48 hours returns to **reopened** (open to everyone) while the claimant keeps their task; the claimant gets an in-app notification. The sweep runs lazily on gig and dashboard reads, so no background worker is required.
 
 Lifecycle: `open → claimed → submitted → approved`; reopening returns to `open`.
 
@@ -248,7 +286,7 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 
 ### Dashboard & activity
 
-- **Dashboard**: your open tasks, handovers waiting on you, upcoming and overdue deadlines, team size, recent activity — the morning coffee screen.
+- **Dashboard**: personal-first — your open tasks, status changes waiting for approval, handovers needing your response, open gigs, your credits and a notification inbox. Team-wide stats sit below.
 - **Credits**: `my_points` shows your total on the dashboard, and `GET /api/dashboard/credits` returns the ranked team leaderboard. Points come from four sources: completing a task (**10**), accepting a handover (**5**), an approved gig (**the gig's configured points**), and an **exceptional-work award** (manual points chosen by a reviewer). Re-approving, re-patching or reopening work never adds a duplicate entry.
 - **Activity**: a complete, reverse-chronological audit trail of the team — every task change, handover step, member join/leave, Drive folder share. Who did what, when. No "wait, who changed this?".
 
@@ -257,7 +295,7 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 - **Profile** — update your display name.
 - **Password** — change it (old password required).
 - **Appearance** — light/dark theme.
-- **Storage & synchronization** — shows the storage mode and Drive connection status; owners/admins can **Authorize** or **Disconnect** Google Drive here, and in local (dev) mode it clearly labels the data as living on this machine.
+- **Storage & synchronization** — shows the real mode (`Supabase + Drive files`, `Google Drive`, or local), Drive connection state, and the last sync time. Owners/admins can authorize or disconnect Drive, link the team folder, and move existing files into it. CSV export for every team table is here too.
 - **Session** — log out.
 
 ### How syncing works (and why it feels fast)
@@ -275,7 +313,9 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 | Variable | Purpose |
 | --- | --- |
 | `PH_SECRET_KEY` | HMAC key for auth tokens, invite tokens, OAuth state (required in production) |
-| `PH_STORAGE_MODE` | `auto` / `drive` / `local` |
+| `PH_STORAGE_MODE` | `auto` / `supabase` / `drive` / `local` |
+| `PH_SUPABASE_URL`, `PH_SUPABASE_SERVICE_KEY` | Supabase project URL and service-role key (structured tables) |
+| `PH_SUPABASE_FILES_TABLE` | Postgres table holding the CSV tables (default `ph_files`) |
 | `PH_ALLOW_LOCAL_STORAGE` | explicit opt-in for local mode |
 | `PH_LOCAL_DATA_DIR` | local-mode data directory (default `<ProjectHandoff>/data`) |
 | `PH_GOOGLE_CLIENT_ID/SECRET` | Google OAuth client credentials (or enter once in the `/setup` wizard) |
@@ -286,6 +326,24 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 | `PH_CORS_ORIGINS`, `PH_FRONTEND_URL` | CORS + OAuth post-callback redirect |
 | `PH_BACKUP_RETENTION` | CSV backup files kept per table |
 | `PH_TOKEN_TTL_HOURS` | auth token lifetime |
+
+### Storage modes
+
+`PH_STORAGE_MODE` picks where the structured CSV tables live:
+
+- **`supabase`** (recommended for production) — each table is one row in the `ph_files` table of a Supabase Postgres project; uploads and CSV snapshots still live in the team's Google Drive (or local disk in development). Data is fast, backed up by Postgres, and independent of the Google OAuth grant. Run `backend/supabase/migrations/0001_ph_files.sql` once in the Supabase SQL editor, then set `PH_SUPABASE_URL` and `PH_SUPABASE_SERVICE_KEY`.
+- **`drive`** — tables are CSV files in the team's Google Drive folder; the original Drive-owned layout.
+- **`local`** — CSV files on this machine, requiring the explicit `PH_ALLOW_LOCAL_STORAGE=true` opt-in; development only.
+- **`auto`** — prefer Supabase when configured, then a host Drive token, then local when explicitly allowed.
+
+In `supabase` mode, Google Drive is **optional**: teams and their data work without it, and each team can connect a Drive folder at creation or later from its Team page for uploaded files.
+
+Moving an existing dataset to Supabase is a one-time copy:
+
+```bash
+backend/.venv/bin/python scripts/migrate_to_supabase.py --from drive
+# preview first with --dry-run; use --from local for a local-mode dataset
+```
 
 ### Deploying for real
 
@@ -299,7 +357,7 @@ backend/.venv/bin/python -m pytest tests -q     # full backend suite
 cd frontend && npm run check && npm run build   # typecheck + build
 ```
 
-The suite covers CSV serialization round-trips (including legacy invitation headers and `code_kind`), the storage engine (concurrency, backups, corruption recovery, read cache), auth, team codes, credits/handover awards, the gig lifecycle and exceptional-award permissions, teams/invitations, projects, tasks/comments, the full handover state machine, events/departments, attachments, dashboard/activity, Google Drive client behaviour (via a fake Drive service), team-owned Drive folders, the setup wizard and the OAuth endpoints.
+The suite covers CSV serialization round-trips (including legacy invitation headers and `code_kind`), the storage engine (concurrency, backups, corruption recovery, read cache), the Supabase backend (mocked PostgREST reads, atomic revision writes, stale detection, file delegation), storage-mode selection, Google sign-in token verification, email verification codes, auth, team codes, credits/handover awards, the gig lifecycle (claim→task, 48-hour expiry, notifications), teams/invitations, projects, tasks/comments, the status-approval queue, handover drafts, the full handover state machine, events/departments, attachments, dashboard/activity, the live log viewer, Google Drive client behaviour (via a fake Drive service), team-owned Drive folders, the setup wizard and the OAuth endpoints.
 
 ## Project layout
 

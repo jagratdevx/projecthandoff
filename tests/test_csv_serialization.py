@@ -23,6 +23,7 @@ def test_round_trip_preserves_special_characters():
             "team_id": "team,1",
             "joined_at": now_iso(),
             "status": "active",
+            "email_verified": "",
         },
         {
             "user_id": new_id(),
@@ -32,6 +33,7 @@ def test_round_trip_preserves_special_characters():
             "team_id": "",
             "joined_at": now_iso(),
             "status": "active",
+            "email_verified": "",
         },
     ]
     content = serialize_rows("users", rows)

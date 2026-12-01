@@ -264,6 +264,30 @@ export async function downloadAttachment(attachmentId: string, fileName: string)
   URL.revokeObjectURL(url);
 }
 
+/** Download a team-scoped CSV snapshot (read-only; never mutates team data). */
+export async function downloadTeamExport(table: string) {
+  const response = await fetch(`${BASE_URL}/api/export/${encodeURIComponent(table)}`, {
+    headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+  });
+  if (!response.ok) {
+    let detail = "Export failed";
+    try {
+      const data = await response.json();
+      if (data && typeof data.detail === "string") detail = data.detail;
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(detail, response.status);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = `${table}.csv`;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 // ---------------------------------------------------------------------------
 // Me endpoint helpers
 // ---------------------------------------------------------------------------

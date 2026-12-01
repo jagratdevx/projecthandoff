@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeftRight, FileDown, History, Send, Trash2, Upload } from "lucide-react";
+import { ArrowLeftRight, FileDown, FileText, History, PenLine, Send, Trash2, Upload } from "lucide-react";
 import { api, downloadAttachment } from "../api/client";
 import type { Activity, Attachment, Comment, Handover, Department, Task, TaskStatus, TaskStatusRequest, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
@@ -59,6 +59,65 @@ const EMPTY_HANDOVER: HandoverForm = {
   notes: "",
 };
 
+const TASK_STATUSES: TaskStatus[] = ["Not Started", "In Progress", "Blocked", "Under Review", "Completed"];
+
+interface HandoverTemplate {
+  id: string;
+  label: string;
+  fills: Pick<HandoverForm, "completed_work" | "remaining_work" | "current_state" | "blockers" | "next_actions">;
+}
+
+const HANDOVER_TEMPLATES: HandoverTemplate[] = [
+  {
+    id: "coursework",
+    label: "Coursework handoff",
+    fills: {
+      completed_work: "Read the brief and rubric, drafted the main sections, and gathered the source material.",
+      remaining_work: "Finish the analysis, write the conclusion, and check the references.",
+      current_state: "The draft is in the shared folder and reads end to end; the conclusion is still a placeholder.",
+      blockers: "Waiting on feedback from the tutor. Nothing else is blocking progress.",
+      next_actions: "1. Review the draft\n2. Finish the conclusion\n3. Submit by the deadline",
+    },
+  },
+  {
+    id: "event",
+    label: "Event leads",
+    fills: {
+      completed_work: "Booked the venue and confirmed the date, drafted the run sheet, and briefed the core volunteers.",
+      remaining_work: "Confirm suppliers, finalise the budget, and name a lead for each area.",
+      current_state: "Most logistics are set; supplier quotes are still coming in.",
+      blockers: "Waiting on two quotes before the budget can be signed off.",
+      next_actions: "1. Chase the missing quotes\n2. Confirm area leads\n3. Share the run sheet with the team",
+    },
+  },
+  {
+    id: "design",
+    label: "Design/files handoff",
+    fills: {
+      completed_work: "Collected the brand assets and latest copy into one folder and sorted the files by purpose.",
+      remaining_work: "Finalise the layouts, export in the required formats, and hand the files to the printer.",
+      current_state: "Working files are in the shared folder; print-ready exports have not been made yet.",
+      blockers: "Need the final logo from the organiser before exporting.",
+      next_actions: "1. Get the final logo\n2. Export print files\n3. Send the link to the printer",
+    },
+  },
+];
+
+/** Handover fields accepted by POST and PATCH /api/handovers. */
+function handoverFields(form: HandoverForm) {
+  return {
+    department_id: form.department_id,
+    proposed_owner_id: form.proposed_owner_id,
+    completed_work: form.completed_work.trim(),
+    remaining_work: form.remaining_work.trim(),
+    current_state: form.current_state.trim(),
+    blockers: form.blockers.trim(),
+    next_actions: form.next_actions.trim(),
+    relevant_files: form.relevant_files.trim(),
+    deadline: form.deadline,
+  };
+}
+
 export function TaskDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -86,6 +145,10 @@ export function TaskDetail() {
   const [handoverForm, setHandoverForm] = useState<HandoverForm>(EMPTY_HANDOVER);
   const [handoverError, setHandoverError] = useState<string | null>(null);
   const [savingHandover, setSavingHandover] = useState(false);
+  const [savingMode, setSavingMode] = useState<"send" | "draft" | null>(null);
+  const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
+  const [activeTemplate, setActiveTemplate] = useState<string | null>(null);
+  const handoverFormRef = useRef<HTMLFormElement>(null);
   const [uploading, setUploading] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -97,6 +160,11 @@ export function TaskDetail() {
   const myDepartmentRole = user?.departments?.find((s) => s.department_id === task.department_id)?.role;
   const canManageTask = fullAccess || myDepartmentRole === "coordinator";
   const canDelete = user && (user.role === "owner" || user.role === "admin" || task.created_by === user.user_id);
+
+  const myPendingRequest = statusRequests?.find(
+    (request) => request.status === "pending" && request.requested_by === user?.user_id,
+  );
+  const statusLockedForVolunteer = !canManageTask && !!myPendingRequest;
 
   const patchTask = async (patch: Record<string, unknown>, successMessage: string) => {
     try {
@@ -111,6 +179,10 @@ export function TaskDetail() {
   };
 
   const requestStatus = async (value: TaskStatus) => {
+    if (myPendingRequest) {
+      toast.push("error", "You already have a status change waiting for approval");
+      return;
+    }
     try {
       await api(`/api/tasks/${task.task_id}/status-requests`, {
         method: "POST",
@@ -189,24 +261,92 @@ export function TaskDetail() {
     }
   };
 
-  const createHandover = async (event: React.FormEvent) => {
-    event.preventDefault();
+  const openHandover = (draft?: Handover) => {
+    setHandoverError(null);
+    setActiveTemplate(null);
+    if (draft) {
+      setEditingDraftId(draft.handover_id);
+      setHandoverForm({
+        department_id: draft.department_id ?? "",
+        proposed_owner_id: draft.proposed_owner_id,
+        completed_work: draft.completed_work ?? "",
+        remaining_work: draft.remaining_work ?? "",
+        current_state: draft.current_state ?? "",
+        blockers: draft.blockers ?? "",
+        next_actions: draft.next_actions ?? "",
+        relevant_files: draft.relevant_files ?? "",
+        deadline: draft.deadline ?? "",
+        notes: "",
+      });
+    } else {
+      setEditingDraftId(null);
+      setHandoverForm({ ...EMPTY_HANDOVER, deadline: task.deadline });
+    }
+    setHandoverOpen(true);
+  };
+
+  const closeHandover = () => {
+    if (savingHandover) return;
+    setHandoverOpen(false);
+    setEditingDraftId(null);
+    setActiveTemplate(null);
+    setHandoverError(null);
+  };
+
+  const applyTemplate = (template: HandoverTemplate) => {
+    setHandoverForm((form) => ({ ...form, ...template.fills }));
+    setActiveTemplate(template.id);
+  };
+
+  const submitHandover = async (mode: "send" | "draft") => {
     setSavingHandover(true);
+    setSavingMode(mode);
     setHandoverError(null);
     try {
-      await api("/api/handovers", {
-        method: "POST",
-        body: { ...handoverForm, task_id: task.task_id, department_id: handoverForm.department_id },
-      });
-      toast.push("success", "Handover request sent");
+      if (editingDraftId) {
+        await api(`/api/handovers/${editingDraftId}`, { method: "PATCH", body: handoverFields(handoverForm) });
+        if (mode === "send") {
+          await api(`/api/handovers/${editingDraftId}/submit`, { method: "POST" });
+          if (handoverForm.notes.trim()) {
+            await api(`/api/tasks/${task.task_id}/comments`, {
+              method: "POST",
+              body: { comment: `Handover notes: ${handoverForm.notes.trim()}` },
+            });
+          }
+        }
+      } else {
+        await api("/api/handovers", {
+          method: "POST",
+          body: {
+            ...handoverFields(handoverForm),
+            task_id: task.task_id,
+            notes: mode === "send" ? handoverForm.notes.trim() : "",
+            ...(mode === "draft" ? { save_as_draft: true } : {}),
+          },
+        });
+      }
+      toast.push(
+        "success",
+        mode === "send"
+          ? "Handover sent — the proposed owner has been notified"
+          : "Draft saved — only you can see it until you send it",
+      );
       setHandoverOpen(false);
+      setEditingDraftId(null);
+      setActiveTemplate(null);
       setHandoverForm(EMPTY_HANDOVER);
       void reload();
     } catch (err) {
-      setHandoverError(err instanceof Error ? err.message : "Failed to create handover");
+      setHandoverError(err instanceof Error ? err.message : "Failed to save the handover");
     } finally {
       setSavingHandover(false);
+      setSavingMode(null);
     }
+  };
+
+  const saveDraft = () => {
+    if (handoverFormRef.current && !handoverFormRef.current.reportValidity()) return;
+    void submitHandover("draft");
   };
 
   const hasOpenHandover = handovers.some((h) => h.status === "pending" || h.status === "clarification_requested");
@@ -226,12 +366,7 @@ export function TaskDetail() {
             <Badge value={task.status} />
             <Badge value={task.priority} />
             {(isAssignee || user?.role === "owner" || user?.role === "admin") && !hasOpenHandover && (
-              <Button
-                onClick={() => {
-                  setHandoverForm({ ...EMPTY_HANDOVER, deadline: task.deadline });
-                  setHandoverOpen(true);
-                }}
-              >
+              <Button onClick={() => openHandover()}>
                 <ArrowLeftRight className="h-4 w-4" aria-hidden /> Hand over
               </Button>
             )}
@@ -244,27 +379,77 @@ export function TaskDetail() {
         }
       />
 
+      {statusLockedForVolunteer && myPendingRequest && (
+        <div
+          aria-live="polite"
+          className="mb-6 flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 dark:border-amber-800 dark:bg-amber-950/50"
+        >
+          <p className="flex-1 text-sm leading-relaxed text-amber-900 dark:text-amber-200">
+            Status change to <span className="font-semibold">{myPendingRequest.requested_status}</span> requested{" "}
+            {timeAgo(myPendingRequest.created_at)}. A coordinator will approve or reject it — you can send another
+            request once this one is resolved.
+          </p>
+          <Badge value="pending" />
+        </div>
+      )}
+
       <div className="grid gap-6 lg:grid-cols-3">
         {/* Main column */}
         <div className="space-y-6 lg:col-span-2">
           {/* Properties */}
           <Card className="p-5">
             <div className="grid gap-4 sm:grid-cols-4">
-              <Field label="Status">
-                <Select
-                  value={statusValue ?? task.status}
-                  onChange={(e) => {
-                    const value = e.target.value as TaskStatus;
-                    setStatusValue(value);
-                    if (canManageTask) void patchTask({ status: value }, `Status set to ${value}`);
-                    else void requestStatus(value);
-                  }}
+              <div className={canManageTask ? "" : "sm:col-span-4"}>
+                <Field
+                  label={canManageTask ? "Status" : "Update the status"}
+                  hint={
+                    canManageTask
+                      ? undefined
+                      : myPendingRequest
+                        ? `Requested “${myPendingRequest.requested_status}” ${timeAgo(myPendingRequest.created_at)} — waiting for a coordinator to approve.`
+                        : "Tap the status the task should be in. It goes to a coordinator as a request; the task updates once they approve."
+                  }
                 >
-                  {["Not Started", "In Progress", "Blocked", "Under Review", "Completed"].map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </Select>
-              </Field>
+                  {canManageTask ? (
+                    <Select
+                      value={statusValue ?? task.status}
+                      disabled={statusLockedForVolunteer}
+                      onChange={(e) => {
+                        const value = e.target.value as TaskStatus;
+                        setStatusValue(value);
+                        void patchTask({ status: value }, `Status set to ${value}`);
+                      }}
+                    >
+                      {TASK_STATUSES.map((s) => (
+                        <option key={s}>{s}</option>
+                      ))}
+                    </Select>
+                  ) : (
+                    <div role="group" aria-label="Request a status change" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                      {TASK_STATUSES.map((status) => {
+                        const isCurrent = task.status === status;
+                        return (
+                          <Button
+                            key={status}
+                            type="button"
+                            variant="secondary"
+                            disabled={statusLockedForVolunteer || isCurrent}
+                            aria-pressed={isCurrent}
+                            onClick={() => void requestStatus(status)}
+                            className={`min-h-11 justify-center px-2 text-xs ${
+                              isCurrent
+                                ? "border-brand-300 bg-brand-50/70 text-brand-800 dark:border-brand-700 dark:bg-brand-500/10 dark:text-brand-200"
+                                : ""
+                            }`}
+                          >
+                            {isCurrent ? `${status} · current` : status}
+                          </Button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Field>
+              </div>
               <Field label="Priority">
                 <Select
                   defaultValue={task.priority}
@@ -375,17 +560,51 @@ export function TaskDetail() {
                   No handovers for this task yet. Use “Hand over” to transfer responsibility with full context.
                 </p>
               )}
-              {handovers.map((handover) => (
-                <Link key={handover.handover_id} to={`/handovers/${handover.handover_id}`} className="block px-5 py-3.5 transition hover:bg-stone-50 dark:hover:bg-stone-800/60">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm text-stone-700 dark:text-stone-300">
-                      {names[handover.previous_owner_id] ?? "Unknown"} → {names[handover.proposed_owner_id] ?? "Unknown"}
-                    </p>
-                    <Badge value={handover.status} />
+              {handovers.map((handover) =>
+                handover.status === "draft" ? (
+                  <div key={handover.handover_id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="text-sm text-stone-700 dark:text-stone-300">
+                          Draft for {names[handover.proposed_owner_id] ?? "a team member"}
+                        </p>
+                        <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-dashed border-stone-300 px-2.5 py-1 text-[11px] font-semibold text-stone-600 dark:border-stone-600 dark:text-stone-300">
+                          <span className="h-1.5 w-1.5 rounded-full bg-current opacity-60" aria-hidden />
+                          Draft · not sent
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-xs text-stone-400">
+                        saved {timeAgo(handover.created_at)} · only you can see it
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Button variant="secondary" className="min-h-11 px-3 text-xs" onClick={() => openHandover(handover)}>
+                        <PenLine className="h-3.5 w-3.5" aria-hidden /> Continue draft
+                      </Button>
+                      <Link
+                        to={`/handovers/${handover.handover_id}`}
+                        className="inline-flex min-h-11 items-center rounded-lg px-2 text-xs font-medium text-brand-600 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 dark:text-brand-400"
+                      >
+                        Open
+                      </Link>
+                    </div>
                   </div>
-                  <p className="mt-0.5 text-xs text-stone-400">sent {timeAgo(handover.created_at)}</p>
-                </Link>
-              ))}
+                ) : (
+                  <Link
+                    key={handover.handover_id}
+                    to={`/handovers/${handover.handover_id}`}
+                    className="block px-5 py-3.5 transition hover:bg-stone-50 dark:hover:bg-stone-800/60"
+                  >
+                    <div className="flex items-center justify-between gap-3">
+                      <p className="text-sm text-stone-700 dark:text-stone-300">
+                        {names[handover.previous_owner_id] ?? "Unknown"} → {names[handover.proposed_owner_id] ?? "Unknown"}
+                      </p>
+                      <Badge value={handover.status} />
+                    </div>
+                    <p className="mt-0.5 text-xs text-stone-400">sent {timeAgo(handover.created_at)}</p>
+                  </Link>
+                ),
+              )}
             </div>
           </Card>
 
@@ -482,13 +701,58 @@ export function TaskDetail() {
       </div>
 
       {/* Handover modal */}
-      <Modal open={handoverOpen} onClose={() => setHandoverOpen(false)} title="Hand over this task" wide>
-        <p className="mb-4 text-sm text-stone-500 dark:text-stone-400">
-          The new owner receives the complete context: what is done, what remains, current state, blockers and next
-          actions. They can accept, reject with a reason, or ask for clarification.
+      <Modal
+        open={handoverOpen}
+        onClose={closeHandover}
+        title={editingDraftId ? "Continue handover draft" : "Hand over this task"}
+        wide
+      >
+        <p className="mb-4 text-sm leading-relaxed text-stone-500 dark:text-stone-400">
+          {editingDraftId
+            ? "This draft is still private to you — nobody has been notified. Edit anything, then send it when it is ready."
+            : "Handing over moves the task to someone else with the full story so nothing gets lost. They can accept, ask a question, or decline. You can also save a draft and finish it later — nobody is notified until you send it."}
         </p>
-        <form onSubmit={createHandover} className="space-y-4">
-          {handoverError && <p className="text-sm text-red-600 dark:text-red-400">{handoverError}</p>}
+        {!editingDraftId && (
+          <div className="mb-5 rounded-xl border border-stone-200 bg-stone-50/70 p-3 dark:border-stone-800 dark:bg-stone-900/60">
+            <p className="text-xs font-semibold uppercase tracking-[0.06em] text-stone-500 dark:text-stone-400">
+              Start from a template
+            </p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {HANDOVER_TEMPLATES.map((template) => (
+                <Button
+                  key={template.id}
+                  type="button"
+                  variant="secondary"
+                  aria-pressed={activeTemplate === template.id}
+                  onClick={() => applyTemplate(template)}
+                  className={`min-h-11 px-3 py-2 text-xs ${
+                    activeTemplate === template.id
+                      ? "border-brand-400 bg-brand-50 text-brand-800 dark:border-brand-600 dark:bg-brand-500/10 dark:text-brand-200"
+                      : ""
+                  }`}
+                >
+                  <FileText className="h-3.5 w-3.5" aria-hidden /> {template.label}
+                </Button>
+              ))}
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+              Starter text you can edit — replace anything that doesn't fit this task.
+            </p>
+          </div>
+        )}
+        <form
+          ref={handoverFormRef}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void submitHandover("send");
+          }}
+          className="space-y-4"
+        >
+          {handoverError && (
+            <p role="alert" className="text-sm text-red-600 dark:text-red-400">
+              {handoverError}
+            </p>
+          )}
           <Field label="Department" hint="Optional — leave blank to use the task's department.">
             <Select
               value={handoverForm.department_id}
@@ -537,15 +801,29 @@ export function TaskDetail() {
               <Input type="date" value={handoverForm.deadline} onChange={(e) => setHandoverForm({ ...handoverForm, deadline: e.target.value })} />
             </Field>
           </div>
-          <Field label="Additional notes" hint="Added as a comment on the task.">
+          <Field label="Additional notes" hint="Added as a comment on the task when you send. Notes are not saved with a draft.">
             <Textarea value={handoverForm.notes} onChange={(e) => setHandoverForm({ ...handoverForm, notes: e.target.value })} placeholder="Anything else the new owner should know…" />
           </Field>
-          <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="secondary" onClick={() => setHandoverOpen(false)}>
+          <p className="text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+            {editingDraftId
+              ? "Saving changes keeps this as a private draft."
+              : "“Save as draft” keeps everything private until you send it — you can come back to it from this task."}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2 pt-2">
+            <Button type="button" variant="secondary" onClick={closeHandover}>
               Cancel
             </Button>
-            <Button type="submit" loading={savingHandover}>
-              <ArrowLeftRight className="h-4 w-4" aria-hidden /> Send handover
+            <Button
+              type="button"
+              variant="secondary"
+              loading={savingMode === "draft"}
+              disabled={savingHandover && savingMode !== "draft"}
+              onClick={saveDraft}
+            >
+              <FileText className="h-4 w-4" aria-hidden /> {editingDraftId ? "Save changes" : "Save as draft"}
+            </Button>
+            <Button type="submit" loading={savingMode === "send"} disabled={savingHandover && savingMode !== "send"}>
+              <Send className="h-4 w-4" aria-hidden /> Send handover
             </Button>
           </div>
         </form>

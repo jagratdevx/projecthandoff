@@ -113,7 +113,11 @@ def main() -> None:
 
     settings = Settings()
     if Path(settings.google_token_file).is_file():
-        asyncio.run(_reset_drive(settings))
+        try:
+            asyncio.run(_reset_drive(settings))
+        except Exception as exc:  # noqa: BLE001 — a bad token must not block local cleanup
+            print(f"Drive reset skipped: {type(exc).__name__}: {exc}")
+            print("Delete the ProjectHandoff and team folders manually in Drive, or re-authorize and rerun.")
     else:
         print("No host OAuth token found; skipping Drive reset")
     _remove_local_data()

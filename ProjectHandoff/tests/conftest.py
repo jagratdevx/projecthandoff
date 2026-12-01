@@ -57,7 +57,18 @@ def register(client: TestClient, email: str, name: str = "User", password: str =
         json={"name": name, "email": email, "password": password, "invite_token": invite_token},
     )
     assert response.status_code == 201, response.text
-    return response.json()
+    data = response.json()
+    # Registration now requires a verified email. In tests SMTP is off, so the
+    # response carries the dev code — verify immediately and return the signed-in
+    # bundle, exactly what this helper returned before verification existed.
+    if data.get("verification_required") and data.get("dev_code"):
+        verified = client.post(
+            "/api/auth/verify-email", json={"email": email, "code": data["dev_code"]}
+        )
+        assert verified.status_code == 200, verified.text
+        data = {**data, **verified.json()}
+        data.pop("dev_code", None)
+    return data
 
 
 def auth_headers(token: str) -> dict:

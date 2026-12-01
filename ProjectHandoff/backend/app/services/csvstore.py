@@ -25,7 +25,7 @@ from app.services.drive.base import (
 # ---------------------------------------------------------------------------
 
 SCHEMAS: dict[str, list[str]] = {
-    "users": ["user_id", "name", "email", "role", "team_id", "joined_at", "status"],
+    "users": ["user_id", "name", "email", "role", "team_id", "joined_at", "status", "email_verified"],
     "teams": [
         "team_id", "name", "description", "owner_id", "created_at", "status",
         "drive_folder_id", "drive_folder_url",
@@ -49,7 +49,7 @@ SCHEMAS: dict[str, list[str]] = {
     "tasks": [
         "task_id", "project_id", "event_id", "department_id", "title", "description",
         "assigned_to", "created_by", "priority", "status", "deadline", "version",
-        "created_at", "updated_at",
+        "created_at", "updated_at", "gig_id",
     ],
     "handovers": [
         "handover_id", "task_id", "previous_owner_id", "proposed_owner_id",
@@ -88,12 +88,20 @@ SCHEMAS: dict[str, list[str]] = {
     ],
     "gigs": [
         "gig_id", "team_id", "department_id", "title", "description", "requirements",
-        "points", "status", "created_by", "claimed_by", "claimed_at", "submitted_at",
-        "approved_by", "approved_at", "created_at",
+        "points", "deadline", "effort", "status", "created_by", "claimed_by", "claimed_at",
+        "submitted_at", "approved_by", "approved_at", "created_at", "task_id",
     ],
     "attachments": [
         "attachment_id", "task_id", "project_id", "drive_file_id", "file_name",
         "uploaded_by", "uploaded_at",
+    ],
+    "notifications": [
+        "notification_id", "team_id", "user_id", "kind", "title", "body", "link",
+        "read", "created_at",
+    ],
+    "email_verifications": [
+        "verification_id", "email", "user_id", "purpose", "token_hash",
+        "expires_at", "used", "created_at",
     ],
 }
 
@@ -101,6 +109,7 @@ SCHEMAS: dict[str, list[str]] = {
 # everything else is a per-team CSV under TeamData/{team_id}/.
 GLOBAL_TABLES = frozenset({
     "users", "teams", "credentials", "invitations", "activity", "team_memberships",
+    "email_verifications",
 })
 TEAM_TABLES = frozenset(set(SCHEMAS) - GLOBAL_TABLES)
 
@@ -125,6 +134,8 @@ ID_COLUMNS: dict[str, str] = {
     "credits": "credit_id",
     "gigs": "gig_id",
     "attachments": "attachment_id",
+    "notifications": "notification_id",
+    "email_verifications": "verification_id",
 }
 
 ACTIVITY_ROW_LIMIT = 5000

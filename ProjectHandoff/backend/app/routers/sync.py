@@ -22,6 +22,7 @@ async def sync_status(request: Request) -> dict:
         "server_time": now_iso(),
         "storage_mode": backend.mode,
         "note": "local" if backend.mode == "local"
+        else "Supabase (Postgres)" if backend.mode == "supabase"
         else "Google Drive (organizer account)",
     }
 
@@ -29,6 +30,15 @@ async def sync_status(request: Request) -> dict:
 @router.get("/drive/status")
 async def drive_status(request: Request, settings: SettingsDep) -> dict:
     backend = request.app.state.backend
+    if backend.mode == "supabase":
+        return {
+            "storage_mode": "supabase",
+            "drive_configured": settings.drive_configured,
+            "authorized": settings.drive_configured,
+            "account": None,
+            "message": "Structured data is stored in Supabase Postgres. Uploaded files use each team's connected "
+            "Google Drive folder — connect or change it from the Team page.",
+        }
     if backend.mode != "drive":
         return {
             "storage_mode": backend.mode,

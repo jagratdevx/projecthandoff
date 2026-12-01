@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import logging
-
 from fastapi import APIRouter, HTTPException
 
 from app.deps import CurrentUser, DbDep, require_team
@@ -10,8 +8,8 @@ from app.services.activity import log_activity
 from app.services.credits import award_once
 from app.services.csvstore import now_iso
 from app.services.departments import coordinator_of, get_department, has_full_access
-
-logger = logging.getLogger("projecthandoff")
+from app.services.gigs import assign_task, expire_stale_claims, set_linked_task_status
+from app.services.notifications import notify_many, reviewer_ids
 
 router = APIRouter(prefix="/api/gigs", tags=["gigs"])
 
@@ -53,6 +51,7 @@ async def _require_manage_gig(db: DbDep, user: dict, team_id: str, gig: dict) ->
 @router.get("")
 async def list_gigs(user: CurrentUser, db: DbDep, status: str = "", department_id: str = "") -> list[dict]:
     team_id = require_team(user)
+    await expire_stale_claims(db, team_id)
     wanted = status.strip().lower()
     if wanted and wanted not in GIG_STATUSES:
         raise HTTPException(status_code=400, detail=f"Unknown gig status: {status}")
@@ -95,6 +94,8 @@ async def create_gig(payload: GigCreateIn, user: CurrentUser, db: DbDep) -> dict
             "description": payload.description,
             "requirements": payload.requirements,
             "points": str(payload.points),
+            "deadline": payload.deadline,
+            "effort": payload.effort,
             "status": "open",
             "created_by": user["user_id"],
             "claimed_by": "",
@@ -103,6 +104,7 @@ async def create_gig(payload: GigCreateIn, user: CurrentUser, db: DbDep) -> dict
             "approved_by": "",
             "approved_at": "",
             "created_at": now_iso(),
+            "task_id": "",
         },
         team_id,
     )
@@ -134,6 +136,8 @@ async def claim_gig(gig_id: str, user: CurrentUser, db: DbDep) -> dict:
 
     await db.mutate("gigs", claim, team_id)
     gig = await _get_gig(db, team_id, gig_id)
+    await assign_task(db, team_id, gig, user["user_id"])
+    gig = await _get_gig(db, team_id, gig_id)
     await log_activity(
         db, team_id=team_id, action="gig.claimed",
         description=f"{user['name']} claimed the gig “{gig.get('title', '')}”",
@@ -162,6 +166,18 @@ async def submit_gig(gig_id: str, user: CurrentUser, db: DbDep) -> dict:
 
     await db.mutate("gigs", submit, team_id)
     gig = await _get_gig(db, team_id, gig_id)
+    await set_linked_task_status(db, team_id, gig, "Under Review")
+    audience = await reviewer_ids(db, team_id, gig.get("department_id", ""))
+    await notify_many(
+        db,
+        team_id,
+        audience,
+        "gig_submitted",
+        f"Gig ready for review: “{gig.get('title', '')}”",
+        f"{user['name']} submitted this gig for approval.",
+        "/gigs",
+        exclude_user_id=user["user_id"],
+    )
     await log_activity(
         db, team_id=team_id, action="gig.submitted",
         description=f"{user['name']} submitted the gig “{gig.get('title', '')}” for review",
@@ -196,6 +212,7 @@ async def approve_gig(gig_id: str, user: CurrentUser, db: DbDep) -> dict:
 
     await db.mutate("gigs", approve, team_id)
     updated = await _get_gig(db, team_id, gig_id)
+    await set_linked_task_status(db, team_id, updated, "Completed")
     await award_once(
         db,
         team_id=team_id,
@@ -238,6 +255,8 @@ async def reopen_gig(gig_id: str, user: CurrentUser, db: DbDep) -> dict:
 
     await db.mutate("gigs", reopen, team_id)
     updated = await _get_gig(db, team_id, gig_id)
+    # The task stays with the original claimant; reopening only resets its status.
+    await set_linked_task_status(db, team_id, updated, "In Progress")
     await log_activity(
         db, team_id=team_id, action="gig.reopened",
         description=f"{user['name']} reopened the gig “{updated.get('title', '')}”",

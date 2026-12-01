@@ -4,7 +4,7 @@ export type TaskStatus = "Not Started" | "In Progress" | "Blocked" | "Under Revi
 export type Priority = "Low" | "Medium" | "High" | "Critical";
 export type ProjectStatus = "Planning" | "Active" | "On Hold" | "Completed" | "Archived";
 export type EventStatus = "Planning" | "Active" | "Completed" | "Cancelled";
-export type HandoverStatus = "pending" | "clarification_requested" | "accepted" | "rejected" | "cancelled";
+export type HandoverStatus = "pending" | "clarification_requested" | "accepted" | "rejected" | "cancelled" | "draft";
 export type GigStatus = "open" | "claimed" | "submitted" | "approved" | "reopened";
 
 export interface User {
@@ -117,6 +117,10 @@ export interface Gig {
   description: string;
   requirements: string;
   points: number;
+  /** Optional target date (ISO date string); empty when the gig has no deadline. */
+  deadline?: string;
+  /** Optional rough effort label for volunteers, e.g. "2–3 hours". */
+  effort?: string;
   status: GigStatus;
   created_by: string;
   claimed_by: string | null;
@@ -126,6 +130,8 @@ export interface Gig {
   approved_at: string | null;
   department_id: string | null;
   created_at: string;
+  /** Linked task created when the gig is claimed. */
+  task_id?: string;
   /** Optional enriched display names, when the backend provides them. */
   created_by_name?: string;
   claimed_by_name?: string;
@@ -139,6 +145,8 @@ export interface GigCreateRequest {
   requirements: string;
   points: number;
   department_id?: string;
+  deadline?: string;
+  effort?: string;
 }
 
 export interface AwardCreditsRequest {
@@ -185,6 +193,8 @@ export interface Task {
   version: string;
   created_at: string;
   updated_at: string;
+  /** Set when this task was created by claiming a gig. */
+  gig_id?: string;
   assignee_name?: string;
   task_title?: string;
 }
@@ -201,6 +211,21 @@ export interface TaskStatusRequest {
   reviewed_at?: string;
   requested_by_name?: string;
   reviewed_by_name?: string;
+  /** Enriched for the team-wide approval queue. */
+  task_title?: string;
+}
+
+/** An in-app message for one member (status decisions, handovers, gigs, expiry). */
+export interface Notification {
+  notification_id: string;
+  team_id: string;
+  user_id: string;
+  kind: string;
+  title: string;
+  body: string;
+  link: string;
+  read: "0" | "1" | boolean;
+  created_at: string;
 }
 
 export interface Comment {

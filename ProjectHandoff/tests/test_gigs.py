@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timedelta, timezone
 
 from conftest import auth_headers, invite_and_join
 
@@ -384,3 +385,141 @@ def test_department_coordinator_exceptional_awards_are_department_scoped(client,
     assert _my_points(client, other_member["token"]) == 0
     assert _my_points(client, plain_member["token"]) == 0
     assert _leaderboard_points(client, team["headers"], own_member["user"]["user_id"]) == 8
+
+
+# ---------------------------------------------------------------------------
+# Gig -> task linkage and the 48-hour stale-claim sweep
+# ---------------------------------------------------------------------------
+
+def _tasks(client, team):
+    response = client.get("/api/tasks", headers=team["headers"])
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _task_for_gig(client, team, gig_id):
+    return next((t for t in _tasks(client, team) if t.get("gig_id") == gig_id), None)
+
+
+def _backdate_claim(client, team, gig_id, task_id, when):
+    def gigs(rows):
+        for row in rows:
+            if row.get("gig_id") == gig_id:
+                row["claimed_at"] = when
+        return rows
+
+    def tasks(rows):
+        for row in rows:
+            if row.get("task_id") == task_id:
+                row["updated_at"] = when
+        return rows
+
+    asyncio.run(client.app.state.db.mutate("gigs", gigs, team["team_id"]))
+    asyncio.run(client.app.state.db.mutate("tasks", tasks, team["team_id"]))
+
+
+def _notifications(client, token):
+    response = client.get("/api/notifications", headers=auth_headers(token))
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_claim_creates_linked_task_for_the_claimant(client, team):
+    worker = invite_and_join(client, team, "gig-link-worker@test.dev")
+    created = _create_gig(
+        client, team["headers"], title="Print the flyers", points=10
+    )
+    assert created.status_code == 201, created.text
+    gig = created.json()
+
+    claimed = _claim(client, auth_headers(worker["token"]), gig["gig_id"])
+    assert claimed.status_code == 200, claimed.text
+    claimed_gig = claimed.json()
+    assert claimed_gig["task_id"]
+
+    task = _task_for_gig(client, team, gig["gig_id"])
+    assert task is not None
+    assert task["task_id"] == claimed_gig["task_id"]
+    assert task["assigned_to"] == worker["user"]["user_id"]
+    assert task["status"] == "In Progress"
+    assert task["title"] == "Print the flyers"
+    assert task["gig_id"] == gig["gig_id"]
+
+
+def test_gig_lifecycle_moves_the_linked_task(client, team):
+    worker = invite_and_join(client, team, "gig-lifecycle-worker@test.dev")
+    worker_id = worker["user"]["user_id"]
+    created = _create_gig(client, team["headers"], title="Shelf rebuild", points=30)
+    gig = created.json()
+
+    claimed = _claim(client, auth_headers(worker["token"]), gig["gig_id"])
+    assert claimed.status_code == 200, claimed.text
+    task_id = claimed.json()["task_id"]
+
+    def status():
+        task = next(t for t in _tasks(client, team) if t["task_id"] == task_id)
+        return task["status"], task["assigned_to"]
+
+    assert status() == ("In Progress", worker_id)
+
+    assert _submit(client, auth_headers(worker["token"]), gig["gig_id"]).status_code == 200
+    assert status() == ("Under Review", worker_id)
+
+    assert _approve(client, team["headers"], gig["gig_id"]).status_code == 200
+    assert status() == ("Completed", worker_id)
+
+    assert _reopen(client, team["headers"], gig["gig_id"]).status_code == 200
+    assert status() == ("In Progress", worker_id)  # task stays theirs
+
+
+def test_stale_claim_reopens_keeps_claimant_and_notifies(client, team):
+    worker = invite_and_join(client, team, "gig-stale-worker@test.dev")
+    worker_id = worker["user"]["user_id"]
+    created = _create_gig(client, team["headers"], title="Water the plants", points=5)
+    gig = created.json()
+    claimed = _claim(client, auth_headers(worker["token"]), gig["gig_id"])
+    assert claimed.status_code == 200, claimed.text
+    task_id = claimed.json()["task_id"]
+
+    stale = (datetime.now(timezone.utc) - timedelta(hours=49)).isoformat()
+    _backdate_claim(client, team, gig["gig_id"], task_id, stale)
+
+    listed = client.get("/api/gigs", headers=team["headers"])
+    assert listed.status_code == 200, listed.text
+    reopened = next(g for g in listed.json() if g["gig_id"] == gig["gig_id"])
+    assert reopened["status"] == "reopened"
+    assert reopened["claimed_by"] == worker_id  # kept for the UI
+    assert reopened["claimed_at"] == stale
+    assert reopened["submitted_at"] == ""
+
+    task = next(t for t in _tasks(client, team) if t["task_id"] == task_id)
+    assert task["assigned_to"] == worker_id  # the task is still theirs
+
+    notes = _notifications(client, worker["token"])
+    assert any(note["kind"] == "gig_expired" for note in notes)
+
+    activity = asyncio.run(client.app.state.db.query("activity"))
+    assert any(
+        row.get("action") == "gig.expired" and row.get("team_id") == team["team_id"]
+        for row in activity
+    )
+
+
+def test_dashboard_reads_expire_stale_claims_too(client, team):
+    worker = invite_and_join(client, team, "gig-dash-worker@test.dev")
+    created = _create_gig(client, team["headers"], title="Replace the bulbs")
+    gig = created.json()
+    claimed = _claim(client, auth_headers(worker["token"]), gig["gig_id"])
+    task_id = claimed.json()["task_id"]
+
+    stale = (datetime.now(timezone.utc) - timedelta(hours=49)).isoformat()
+    _backdate_claim(client, team, gig["gig_id"], task_id, stale)
+
+    dashboard = client.get("/api/dashboard", headers=team["headers"])
+    assert dashboard.status_code == 200, dashboard.text
+
+    reopened = next(
+        g for g in client.get("/api/gigs", headers=team["headers"]).json()
+        if g["gig_id"] == gig["gig_id"]
+    )
+    assert reopened["status"] == "reopened"

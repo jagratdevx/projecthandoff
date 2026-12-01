@@ -66,12 +66,19 @@ INVITE_TTL_DAYS = 7
 
 
 def _drive_backend(backend) -> GoogleDriveBackend:
-    if not isinstance(backend, GoogleDriveBackend):
-        raise HTTPException(
-            status_code=400,
-            detail="Google Drive is not active on this deployment (local development mode stores data on the server).",
-        )
-    return backend
+    """Resolve the Google Drive backend, unwrapping the Supabase composite.
+
+    In Supabase mode structured data lives in Postgres while files still use a
+    team's Drive folder, so the Drive operations target the wrapped ``files``
+    backend. Local-only deployments still get the clear error below.
+    """
+    candidate = getattr(backend, "files", backend)
+    if isinstance(candidate, GoogleDriveBackend):
+        return candidate
+    raise HTTPException(
+        status_code=400,
+        detail="Google Drive is not active on this deployment (local development mode stores data on the server).",
+    )
 
 
 def _parse_drive_link(link: str) -> str:
@@ -118,6 +125,15 @@ def _folder_key_for(project_id: str, event_id: str) -> str:
     return "files"
 
 
+def _attachment_folder_for(team_id: str, project_id: str, event_id: str) -> str:
+    """The real upload path attachments use (team id included for routing)."""
+    if project_id:
+        return f"Projects/{team_id}/{project_id}/files"
+    if event_id:
+        return f"Events/{team_id}/{event_id}/files"
+    return f"TeamData/{team_id}/files"
+
+
 async def _migrate_team_data_into_folder(db: DbDep, team_id: str, folder_id: str) -> None:
     """Move a team's staged/legacy data into its newly-linked Drive folder.
 
@@ -157,7 +173,11 @@ async def _migrate_team_data_into_folder(db: DbDep, team_id: str, folder_id: str
             if data is None:
                 continue
             new_id_ = await db.backend.upload_file(
-                f"TeamData/{team_id}/{_folder_key_for(attachment.get('project_id', ''), attachment.get('event_id', ''))}",
+                _attachment_folder_for(
+                    team_id,
+                    attachment.get("project_id", ""),
+                    attachment.get("event_id", ""),
+                ),
                 attachment.get("file_name", "attachment"),
                 data,
             )
@@ -209,23 +229,25 @@ async def team_drive_oauth_callback(
         return RedirectResponse(f"{fail}&reason=missing_code")
 
     backend = request.app.state.backend
-    if not isinstance(backend, GoogleDriveBackend):
+    # Supabase mode wraps the Drive backend for files; the token flow is the same.
+    drive_backend = getattr(backend, "files", backend)
+    if not isinstance(drive_backend, GoogleDriveBackend):
         return RedirectResponse(f"{fail}&reason=mode")
 
     await request.app.state.db.assert_writable(team_id)
-    client = backend.team_client(team_id)
+    client = drive_backend.team_client(team_id)
     if client is None:
         return RedirectResponse(f"{fail}&reason=no_client")
 
     # Duplicate callbacks happen (speculative pre-flights); the code is
     # single-use — if this team's token was just written, it's already done.
-    if backend.team_token_exists(team_id) and request.app.state.backend._session_for_team(team_id).token_recently_written():
+    if drive_backend.team_token_exists(team_id) and drive_backend._session_for_team(team_id).token_recently_written():
         return RedirectResponse(f"{settings.frontend_url}{redirect_path or '/team'}?drive=connected")
 
     redirect_uri = client.get("redirect_uri") or settings.google_oauth_redirect_uri
     try:
-        payload = await backend.exchange_team_code(team_id, code, redirect_uri)
-        await backend.save_team_token(team_id, payload)
+        payload = await drive_backend.exchange_team_code(team_id, code, redirect_uri)
+        await drive_backend.save_team_token(team_id, payload)
     except DriveError as exc:
         logger.warning("Team OAuth exchange failed for %s: %s", team_id, exc)
         return RedirectResponse(f"{fail}&reason=exchange")
@@ -279,16 +301,19 @@ async def team_drive_status(team_id: str, user: CurrentUser, db: DbDep) -> dict:
     if user.get("team_id") != team_id:
         raise HTTPException(status_code=404, detail="Team not found")
     backend = db.backend
+    # Supabase mode wraps the Google Drive backend for files. Report the real
+    # mode so the Team page keeps showing connect/reconnect/folder controls.
+    drive_backend = getattr(backend, "files", backend)
     teams = await db.query("teams")
     team = next((t for t in teams if t.get("team_id") == team_id), None)
     if team is None:
         raise HTTPException(status_code=404, detail="Team not found")
-    if not isinstance(backend, GoogleDriveBackend):
+    if not isinstance(drive_backend, GoogleDriveBackend):
         return {
-            "storage_mode": "local", "client_configured": False,
+            "storage_mode": backend.mode, "client_configured": False,
             "connected": False, "account": None, "folder": None,
         }
-    status = await backend.team_status(team_id)
+    status = await drive_backend.team_status(team_id)
     folder = None
     if team.get("drive_folder_id"):
         folder = {
@@ -296,8 +321,8 @@ async def team_drive_status(team_id: str, user: CurrentUser, db: DbDep) -> dict:
             "url": team.get("drive_folder_url") or drive_folder_url(team["drive_folder_id"]),
         }
     return {
-        "storage_mode": "drive",
-        "client_configured": backend.team_client(team_id) is not None,
+        "storage_mode": backend.mode,
+        "client_configured": drive_backend.team_client(team_id) is not None,
         **status,
         "folder": folder,
     }
@@ -353,6 +378,36 @@ async def link_team_drive_folder(team_id: str, payload: TeamDriveFolderIn, user:
     return next(t for t in teams if t.get("team_id") == team_id)
 
 
+@router.post("/{team_id}/drive/repair", status_code=200)
+async def repair_team_drive(team_id: str, user: CurrentUser, db: DbDep) -> dict:
+    """Re-point the team's files at its linked folder.
+
+    Safe to run repeatedly: it re-uploads attachments into the current folder,
+    updates their ids, and refreshes the in-memory folder anchor. Useful after
+    a restart in Supabase mode or when a file was uploaded before the folder
+    was linked.
+    """
+    require_roles(user, "owner", "admin")
+    if user.get("team_id") != team_id:
+        raise HTTPException(status_code=404, detail="Team not found")
+    await db.assert_writable(team_id)
+    teams = await db.query("teams")
+    team = next((t for t in teams if t.get("team_id") == team_id), None)
+    if team is None:
+        raise HTTPException(status_code=404, detail="Team not found")
+    folder_id = team.get("drive_folder_id", "")
+    if not folder_id:
+        raise HTTPException(status_code=409, detail="Link a Google Drive folder first")
+    await _migrate_team_data_into_folder(db, team_id, folder_id)
+    await log_activity(
+        db, team_id=team_id, action=ACTION_DRIVE_FOLDER_CONNECTED,
+        description=f"{user['name']} moved the team's files into its Drive folder",
+        user_id=user["user_id"],
+    )
+    teams = await db.query("teams")
+    return next(t for t in teams if t.get("team_id") == team_id)
+
+
 def _set_folder(rows: list[dict], team_id: str, drive_cols: dict) -> list[dict]:
     for row in rows:
         if row.get("team_id") == team_id:
@@ -379,6 +434,7 @@ async def create_team(payload: TeamCreateIn, user: CurrentUser, db: DbDep, reque
     }
 
     authorize_url: str | None = None
+    wants_drive = bool(payload.drive_client_id.strip() or payload.drive_client_secret.strip())
     if db.backend.mode == "drive":
         backend = _drive_backend(db.backend)
         client_id = payload.drive_client_id.strip()
@@ -388,6 +444,22 @@ async def create_team(payload: TeamCreateIn, user: CurrentUser, db: DbDep, reque
                 status_code=422,
                 detail="A Google OAuth client ID and secret are required to create a team — each team stores its data in its own Google Drive. Create one in your Google Cloud console (10 minutes, free) and paste it here.",
             )
+        redirect_uri = payload.drive_redirect_uri.strip() or settings.team_oauth_redirect_uri
+        await backend.set_team_client(team_id, client_id, client_secret, redirect_uri)
+        state = create_signed_state(f"{team_id}|/team", settings.secret_key)
+        authorize_url = await backend.team_authorize_url(team_id, state)
+    elif wants_drive:
+        # Supabase mode: data lives in Postgres, so Drive is optional and only
+        # stores uploaded files. Connecting it at creation is a convenience;
+        # it can also be connected later from the Team page.
+        client_id = payload.drive_client_id.strip()
+        client_secret = payload.drive_client_secret.strip()
+        if not client_id or not client_secret:
+            raise HTTPException(
+                status_code=422,
+                detail="Provide both the Google OAuth client ID and secret, or leave both blank to create the team without Drive.",
+            )
+        backend = _drive_backend(db.backend)
         redirect_uri = payload.drive_redirect_uri.strip() or settings.team_oauth_redirect_uri
         await backend.set_team_client(team_id, client_id, client_secret, redirect_uri)
         state = create_signed_state(f"{team_id}|/team", settings.secret_key)
@@ -451,6 +523,7 @@ async def team_memories(user: CurrentUser, db: DbDep) -> list[dict]:
             "team_id": row["team_id"],
             "name": team.get("name", ""),
             "description": team.get("description", ""),
+            "status": team.get("status", "archived"),
             "role": row.get("role", ""),
             "state": row.get("state", ""),
             "is_current": row.get("is_current") == "1",

@@ -6,7 +6,7 @@
       "runtimeExecutable": "/bin/zsh",
       "runtimeArgs": [
         "-c",
-        "cd ProjectHandoff/backend && PH_STORAGE_MODE=drive PH_ALLOW_LOCAL_STORAGE=false exec .venv/bin/python -m uvicorn app.main:create_app --factory --port 8000"
+        "cd ProjectHandoff/backend && exec .venv/bin/python -m uvicorn app.main:create_app --factory --port 8000"
       ],
       "port": 8000,
       "url": "http://localhost:8000"

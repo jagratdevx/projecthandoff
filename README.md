@@ -38,6 +38,15 @@ Google Drive setup, running the backend and frontend, and the full user guide.
    ```
 3. Make sure Actions are allowed to create pull requests (Settings → Actions → General → Workflow permissions → *Read and write permissions*).
 
+**Using a gateway such as cc-switch:** if your key does not come from `console.anthropic.com`, set the endpoint and auth token instead:
+```bash
+gh variable set ANTHROPIC_BASE_URL --repo OWNER/REPO   # e.g. https://your-gateway.example.com
+gh secret set ANTHROPIC_AUTH_TOKEN --repo OWNER/REPO   # the gateway key
+# optional, if the gateway expects a specific model id:
+gh variable set CLAUDE_MODEL --repo OWNER/REPO
+```
+The workflow passes `ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY` and `ANTHROPIC_AUTH_TOKEN` to the CLI; an empty value is ignored. The gateway must speak the **Anthropic Messages API** — an OpenAI-only endpoint will not work.
+
 **Activation note:** GitHub runs `issues` workflows from the repository's **default branch**. These files must be on `main` (this repository) before the bot reacts — a feature branch is not enough. For the public `projecthandoff` remote, whose default branch is `projecthandoff`, copy the same `.github` directory there and change `BASE_BRANCH` in the workflow to `projecthandoff`.
 
 ### Guardrails and cost

@@ -95,12 +95,25 @@ jobs:
 
       - name: Ask Claude to fix it
         continue-on-error: true
+        env:
+          # Direct Anthropic API key (sk-ant-...) OR a gateway auth token.
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ANTHROPIC_AUTH_TOKEN: ${{ secrets.ANTHROPIC_AUTH_TOKEN }}
+          # Optional Anthropic-compatible gateway (cc-switch, proxies, etc.).
+          # Set it as a repository VARIABLE (or secret) named ANTHROPIC_BASE_URL.
+          ANTHROPIC_BASE_URL: ${{ vars.ANTHROPIC_BASE_URL || secrets.ANTHROPIC_BASE_URL }}
+          CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
         run: |
           cd "$GITHUB_WORKSPACE"
+          model_args=()
+          if [ -n "${CLAUDE_MODEL:-}" ]; then
+            model_args=(--model "$CLAUDE_MODEL")
+          fi
           claude -p "$(cat /tmp/claude-prompt.md)" \
             --dangerously-skip-permissions \
             --max-turns 40 \
             --allowedTools "Read,Write,Edit,Glob,Grep,Bash" \
+            "${model_args[@]}" \
             2>&1 | tee /tmp/claude-output.txt
 
       - name: Verify the fix

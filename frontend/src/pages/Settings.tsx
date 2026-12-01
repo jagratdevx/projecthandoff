@@ -686,6 +686,31 @@ export function Settings() {
         </div>
       </Card>
 
+      <footer className="mt-8 border-t border-stone-200 pt-6 text-center text-xs leading-relaxed text-stone-500 dark:border-stone-800 dark:text-stone-400">
+        <p>
+          Made by{" "}
+          <a
+            href="https://github.com/jagratdevx"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-100"
+          >
+            Jagrat
+          </a>{" "}
+          and{" "}
+          <a
+            href="https://github.com/nilabh-code"
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium underline underline-offset-2 hover:text-stone-900 dark:hover:text-stone-100"
+          >
+            Nilabh
+          </a>{" "}
+          <span>(Captains, Cyber and Tech Council — 2027–28)</span>
+        </p>
+        <p className="mt-1">using Claude Fable 5</p>
+      </footer>
+
       <ConfirmDialog
         open={confirmRevoke}
         onClose={() => setConfirmRevoke(false)}

@@ -7,7 +7,7 @@ own Google Drive folder (an all-in-Drive mode is still supported).
 
 ## Repository layout
 
-- `ProjectHandoff/backend` — FastAPI API, auth, workflow and Drive CSV storage
+- `ProjectHandoff/backend` — FastAPI API, auth, workflow and Supabase/Drive storage
 - `ProjectHandoff/frontend` — React + Vite UI
 - `ProjectHandoff/tests` — pytest suite
 - `ProjectHandoff/README.md` — setup, Google Drive configuration and usage guide

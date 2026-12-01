@@ -35,3 +35,8 @@ backend/_index.json
 .DS_Store
 Thumbs.db
 *.log
+
+# Local storage / caches (never publish)
+_index.json
+.cache/
+data/

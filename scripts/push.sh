@@ -1,18 +1,35 @@
 #!/usr/bin/env bash
-# ProjectHandoff — stage, commit and push ONLY ProjectHandoff paths.
+# ProjectHandoff — stage, commit and push ONLY the app paths.
+#
+# Works in both layouts:
+#   * app at the repository root (flattened public repository)
+#   * app nested under ProjectHandoff/ (development repository)
 #
 # Usage:
 #   scripts/push.sh "commit message"
 #
 # Notes:
-# - Never touches the untracked scratch files at the repository root.
+# - Never touches untracked scratch files outside the app.
 # - Refuses to run if there is nothing staged to commit.
 # - Never force-pushes; verifies the remote ref after pushing.
 
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)" # repo root = parent of ProjectHandoff
-PROJECT_DIR="ProjectHandoff"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+# Nested layout: <repo>/ProjectHandoff/scripts/push.sh
+if [[ -d "${SCRIPT_DIR}/../../ProjectHandoff" ]]; then
+  REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+  APP_PREFIX="ProjectHandoff"
+  APP_PATHS=("${APP_PREFIX}")
+  STAGE_LABEL="ProjectHandoff/"
+else
+  # Flattened layout: <repo>/scripts/push.sh
+  REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+  APP_PREFIX="."
+  APP_PATHS=(backend frontend scripts tests docs README.md .env.example .gitignore)
+  STAGE_LABEL="the app root"
+fi
 
 if [[ $# -lt 1 ]]; then
   echo "usage: $0 \"commit message\"" >&2
@@ -20,13 +37,13 @@ if [[ $# -lt 1 ]]; then
 fi
 
 MESSAGE="$1"
-BRANCH="$(git rev-parse --abbrev-ref HEAD)"
+BRANCH="$(git -C "${REPO_ROOT}" rev-parse --abbrev-ref HEAD)"
 
-# Stage only ProjectHandoff paths (respects ProjectHandoff/.gitignore).
-git add -- "${PROJECT_DIR}"
+cd "${REPO_ROOT}"
+git add -- "${APP_PATHS[@]}"
 
 if git diff --cached --quiet; then
-  echo "nothing staged to commit under ${PROJECT_DIR}/ — aborting."
+  echo "nothing staged to commit under ${STAGE_LABEL} — aborting."
   exit 1
 fi
 

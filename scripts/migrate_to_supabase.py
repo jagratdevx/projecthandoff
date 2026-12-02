@@ -1,6 +1,6 @@
 """One-shot copy of ProjectHandoff structured tables into Supabase.
 
-Usage (run from ProjectHandoff/):
+Usage (run from the project root — the directory containing this script's parent):
 
     backend/.venv/bin/python scripts/migrate_to_supabase.py --from local
     backend/.venv/bin/python scripts/migrate_to_supabase.py --from drive --dry-run
@@ -22,8 +22,8 @@ import asyncio
 import sys
 from pathlib import Path
 
-# Anchor imports to ProjectHandoff/backend so `app.*` resolves when this file is
-# executed directly as `backend/.venv/bin/python scripts/migrate_to_supabase.py`.
+# Anchor imports to backend/ so `app.*` resolves when this file is executed
+# directly as `backend/.venv/bin/python scripts/migrate_to_supabase.py`.
 BACKEND_DIR = Path(__file__).resolve().parents[1] / "backend"
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))

@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# ProjectHandoff/ root — anchors cwd-relative defaults so the app behaves the same
+# Project root — anchors cwd-relative defaults so the app behaves the same
 # no matter which directory uvicorn is launched from.
 PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 
@@ -13,7 +13,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent.parent
 class Settings(BaseSettings):
     """Application settings, loaded from environment variables prefixed with PH_.
 
-    Also reads ProjectHandoff/.env (or backend/../.env when run from backend/).
+    Also reads the project's .env (or backend/../.env when run from backend/).
     """
 
     model_config = SettingsConfigDict(

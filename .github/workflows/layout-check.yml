@@ -1,0 +1,31 @@
+name: Layout check
+
+# Guards the flattened repository layout that external deployment scripts rely
+# on. The app must live at the root; ProjectHandoff/ is only a compatibility
+# symlink shim.
+
+on:
+  push:
+    branches: [projecthandoff, main]
+  pull_request:
+
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: App lives at the repository root
+        run: |
+          test -f backend/requirements.txt
+          test -f frontend/package.json
+          test -f scripts/setup_env.py
+          test -f README.md
+      - name: Compatibility shim still resolves
+        run: |
+          test -f ProjectHandoff/backend/requirements.txt
+          test -f ProjectHandoff/frontend/package.json
+      - name: No source files were added under the shim
+        run: |
+          git ls-files ProjectHandoff | grep -v -E '^(ProjectHandoff/(README\.md|backend|frontend|scripts))$' \
+            && { echo "Only symlinks and the shim README belong in ProjectHandoff/"; exit 1; } \
+            || true

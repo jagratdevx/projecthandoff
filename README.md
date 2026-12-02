@@ -65,7 +65,7 @@ Most apps put your data in someone else's database and give you an export button
 
 ### 0. Configure everything with one command (macOS, Linux, Windows)
 
-After installing the backend dependencies, run this from the repository root with any Python 3:
+After installing the backend dependencies, run this from `ProjectHandoff/` with any Python 3:
 
 ```bash
 python scripts/setup_env.py
@@ -352,7 +352,7 @@ Any small server works (the app is one process + Drive doing the heavy lifting):
 ## Tests
 
 ```bash
-# from the repository root
+cd ProjectHandoff
 backend/.venv/bin/python -m pytest tests -q     # full backend suite
 cd frontend && npm run check && npm run build   # typecheck + build
 ```

@@ -1,20 +1,30 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeftRight, Building2, ShieldCheck, Sparkles } from "lucide-react";
-import { api } from "../api/client";
-import type { CreditEntry, CreditsDashboard, Department, Gig, Handover, Task, User } from "../api/types";
+import { ArrowLeftRight, Building2, Download, Paperclip, ShieldCheck, Sparkles } from "lucide-react";
+import { api, downloadAttachment } from "../api/client";
+import type { Attachment, CreditEntry, CreditsDashboard, Department, Gig, Handover, Task, User } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useAuth } from "../state/AuthContext";
-import { Badge, Card, EmptyState, Input, PageHeader, Select, SkeletonList, Tabs } from "../components/ui";
+import { Badge, Button, Card, EmptyState, Input, PageHeader, Select, SkeletonList, Tabs } from "../components/ui";
 import { formatDate } from "../lib/format";
 
-type Tab = "gigs" | "tasks" | "handovers" | "departments" | "members" | "credits";
-type Sort = "newest" | "points" | "status" | "deadline";
+type Tab = "gigs" | "tasks" | "handovers" | "files" | "departments" | "members" | "credits";
+type Sort = "newest" | "points" | "status" | "deadline" | "name";
+
+interface AdminFile extends Attachment {
+  uploader_name?: string;
+  task_title?: string;
+  project_name?: string;
+  event_name?: string;
+  department_id?: string;
+  department_name?: string;
+}
 
 const TABS: Array<{ id: Tab; label: string }> = [
   { id: "gigs", label: "Gigs" },
   { id: "tasks", label: "Tasks" },
   { id: "handovers", label: "Handovers" },
+  { id: "files", label: "Files" },
   { id: "departments", label: "Departments" },
   { id: "members", label: "Members" },
   { id: "credits", label: "Credits" },
@@ -44,6 +54,11 @@ export function AdminResources() {
   );
   const { data: handovers, loading: handoversLoading } = useResource<Handover[]>(
     () => (team ? api<Handover[]>("/api/handovers") : Promise.resolve([])),
+    [team?.team_id],
+    15000,
+  );
+  const { data: files, loading: filesLoading } = useResource<AdminFile[]>(
+    () => (team ? api<AdminFile[]>("/api/attachments") : Promise.resolve([])),
     [team?.team_id],
     15000,
   );
@@ -124,6 +139,22 @@ export function AdminResources() {
   const filteredHandovers = newest(
     (handovers ?? []).filter((h) => matches(h.task_title, h.status, names.get(h.proposed_owner_id))),
   );
+  const filteredFiles = [...(files ?? [])]
+    .filter((file) =>
+      matches(
+        file.file_name,
+        file.uploader_name,
+        file.task_title,
+        file.project_name,
+        file.event_name,
+        file.department_name,
+      ),
+    )
+    .sort((a, b) => {
+      if (sort === "name") return a.file_name.localeCompare(b.file_name);
+      if (sort === "status") return (a.department_name || "").localeCompare(b.department_name || "");
+      return (b.uploaded_at ?? "").localeCompare(a.uploaded_at ?? "");
+    });
   const filteredDepartments = [...(departments ?? [])]
     .filter((d) => matches(d.name, d.description, d.status))
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -136,6 +167,7 @@ export function AdminResources() {
     (tab === "gigs" && gigsLoading) ||
     (tab === "tasks" && tasksLoading) ||
     (tab === "handovers" && handoversLoading) ||
+    (tab === "files" && filesLoading) ||
     (tab === "departments" && departmentsLoading) ||
     (tab === "credits" && creditsLoading);
 
@@ -152,7 +184,13 @@ export function AdminResources() {
             { value: "deadline", label: "Deadline" },
             { value: "status", label: "By status" },
           ]
-        : [{ value: "newest", label: "Newest first" }];
+        : tab === "files"
+          ? [
+              { value: "newest", label: "Newest first" },
+              { value: "name", label: "File name (A–Z)" },
+              { value: "status", label: "By department" },
+            ]
+          : [{ value: "newest", label: "Newest first" }];
 
   return (
     <div>
@@ -233,6 +271,40 @@ export function AdminResources() {
                 names.get(handover.previous_owner_id) ?? "—",
                 names.get(handover.proposed_owner_id) ?? "—",
                 formatDate(handover.created_at),
+              ])}
+            />
+          )}
+
+          {tab === "files" && (
+            <ResourceTable
+              empty="No files uploaded yet."
+              headers={["File", "Linked to", "Department", "Uploaded by", "Uploaded", ""]}
+              rows={filteredFiles.map((file) => [
+                <span
+                  key="file"
+                  className="inline-flex items-center gap-2 font-medium text-stone-900 dark:text-stone-100"
+                >
+                  <Paperclip className="h-4 w-4 shrink-0 text-stone-400" aria-hidden />
+                  {file.file_name}
+                </span>,
+                file.task_title ? (
+                  <Link key="link" to={`/tasks/${file.task_id}`} className="link-accent">
+                    {file.task_title}
+                  </Link>
+                ) : (
+                  file.project_name || file.event_name || "Team files"
+                ),
+                file.department_name || "—",
+                file.uploader_name || "—",
+                formatDate(file.uploaded_at),
+                <Button
+                  key="download"
+                  variant="secondary"
+                  className="min-h-9 px-3 py-1"
+                  onClick={() => void downloadAttachment(file.attachment_id, file.file_name)}
+                >
+                  <Download className="h-3.5 w-3.5" aria-hidden /> Download
+                </Button>,
               ])}
             />
           )}

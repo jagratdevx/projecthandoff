@@ -28,12 +28,20 @@ async def setup_status(request: Request) -> dict:
     """Public first-run status: what (if anything) still needs setting up."""
     settings = request.app.state.settings
     backend = request.app.state.backend
-    client_configured = settings.drive_configured
-    authorized = backend.mode == "drive" and backend.token_file_exists()
     # Multi-tenant drive mode: each team connects its own Google account at
     # team creation, so the deployment boots with zero host-side Google
     # setup. A host connection (wizard) is only ever optional now.
     needs_setup = False
+    if not needs_setup:
+        # Nothing to configure: disclose only what the UI needs (the Team page
+        # reads storage_mode). The OAuth client state and redirect URI are not
+        # public information, so keep them out of the signed-out response.
+        return {"needs_setup": False, "storage_mode": backend.mode}
+
+    # First-run wizard branch: the organizer needs the full picture to enter
+    # the Google OAuth client.
+    client_configured = settings.drive_configured
+    authorized = backend.mode == "drive" and backend.token_file_exists()
     return {
         "storage_mode": backend.mode,
         "client_configured": client_configured,

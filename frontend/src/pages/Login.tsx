@@ -38,6 +38,22 @@ function GoogleGlyph() {
 const TEXT_ACTION =
   "inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-brand-700 transition-colors hover:text-brand-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:text-stone-400 disabled:no-underline dark:text-brand-300 dark:hover:text-brand-200 dark:focus-visible:ring-offset-stone-900";
 
+/** Seconds the API asked us to wait, when it rejected a request with 429. */
+function rateLimitWaitSeconds(err: unknown): number | null {
+  if (!(err instanceof ApiError) || err.status !== 429) return null;
+  const match = err.message.match(/(\d+)\s*seconds?/i);
+  return match ? Number(match[1]) : null;
+}
+
+/** A plain-language hint under a rate-limited error (the note shows the API text). */
+function rateLimitHint(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.status !== 429) return null;
+  const seconds = rateLimitWaitSeconds(err);
+  return seconds === null
+    ? "Too many attempts. Please wait a moment before trying again."
+    : `You can try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
+}
+
 export function Login() {
   const { login, setSession } = useAuth();
   const navigate = useNavigate();
@@ -45,6 +61,7 @@ export function Login() {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [errorHint, setErrorHint] = useState<string | null>(null);
   const [codeError, setCodeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [checkingCode, setCheckingCode] = useState(false);
@@ -57,6 +74,7 @@ export function Login() {
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
   const [verifyCode, setVerifyCode] = useState("");
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyHint, setVerifyHint] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -82,6 +100,7 @@ export function Login() {
 
   const startGoogle = async () => {
     setError(null);
+    setErrorHint(null);
     setGoogleLoading(true);
     try {
       await signInWithGoogleNow();
@@ -95,6 +114,7 @@ export function Login() {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     setError(null);
+    setErrorHint(null);
     setLoading(true);
     try {
       await login(email, password);
@@ -105,11 +125,15 @@ export function Login() {
         setVerifyEmail(email.trim());
         setVerifyCode("");
         setVerifyError(null);
+        setVerifyHint(null);
         setDevCode(null);
         setResendNote(null);
         setResendCooldown(0);
       } else {
         setError(err instanceof Error ? err.message : "Sign in failed");
+        // Rate-limited sign-ins show the API text plus a clearer wait hint;
+        // nothing is retried automatically.
+        setErrorHint(rateLimitHint(err));
       }
     } finally {
       setLoading(false);
@@ -120,6 +144,7 @@ export function Login() {
     event.preventDefault();
     if (!verifyEmail) return;
     setVerifyError(null);
+    setVerifyHint(null);
     setVerifying(true);
     try {
       const data = await api<{ token: string; user: User }>("/api/auth/verify-email", {
@@ -131,6 +156,7 @@ export function Login() {
       navigate("/dashboard", { replace: true });
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : "That code did not work");
+      setVerifyHint(rateLimitHint(err));
     } finally {
       setVerifying(false);
     }
@@ -139,6 +165,7 @@ export function Login() {
   const resend = async () => {
     if (!verifyEmail || resending || resendCooldown > 0) return;
     setVerifyError(null);
+    setVerifyHint(null);
     setResending(true);
     try {
       const data = await api<{ verification_required: boolean; dev_code?: string }>("/api/auth/resend-verification", {
@@ -151,6 +178,11 @@ export function Login() {
       setResendNote(`A fresh code is on its way to ${verifyEmail}.`);
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : "Could not resend the code");
+      setVerifyHint(rateLimitHint(err));
+      // A rate-limited resend must not reopen the button early: never shrink
+      // an active cooldown, and honour the wait the API asked for.
+      const wait = rateLimitWaitSeconds(err);
+      if (wait !== null) setResendCooldown((value) => Math.max(value, wait));
     } finally {
       setResending(false);
     }
@@ -160,6 +192,7 @@ export function Login() {
     setVerifyEmail(null);
     setVerifyCode("");
     setVerifyError(null);
+    setVerifyHint(null);
     setDevCode(null);
     setResendNote(null);
     setResendCooldown(0);
@@ -209,7 +242,12 @@ export function Login() {
               </p>
             </div>
 
-            <div aria-live="polite">{verifyError && <ErrorNote message={verifyError} />}</div>
+            <div aria-live="polite" className="space-y-1.5">
+              {verifyError && <ErrorNote message={verifyError} />}
+              {verifyHint && (
+                <p className="px-1 text-xs leading-relaxed text-stone-500 dark:text-stone-400">{verifyHint}</p>
+              )}
+            </div>
 
             <form onSubmit={verify} className="space-y-4">
               <Field label="Verification code" hint="From the email we just sent. It expires shortly.">
@@ -290,7 +328,12 @@ export function Login() {
             </div>
 
             <form onSubmit={submit} className="space-y-4">
-              <div aria-live="polite">{error && <ErrorNote message={error} />}</div>
+              <div aria-live="polite" className="space-y-1.5">
+                {error && <ErrorNote message={error} />}
+                {errorHint && (
+                  <p className="px-1 text-xs leading-relaxed text-stone-500 dark:text-stone-400">{errorHint}</p>
+                )}
+              </div>
               <Field label="Email">
                 <Input
                   type="email"

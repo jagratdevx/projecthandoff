@@ -14,6 +14,11 @@ sys.path.insert(0, str(BACKEND_DIR))
 os.environ.setdefault("PH_STORAGE_MODE", "local")
 os.environ.setdefault("PH_ALLOW_LOCAL_STORAGE", "true")
 os.environ.setdefault("PH_SECRET_KEY", "unit-test-secret")
+# Environment variables override the project's .env (which may hold a real
+# SMTP account). Tests must run in dev mode so codes are echoed, never mailed.
+os.environ.setdefault("PH_SMTP_HOST", "")
+os.environ.setdefault("PH_SMTP_USERNAME", "")
+os.environ.setdefault("PH_SMTP_PASSWORD", "")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
@@ -34,7 +39,13 @@ def make_settings(tmp_path: Path, **overrides) -> Settings:
         cors_origins="http://localhost:5173",
         google_client_id="",
         google_client_secret="",
+        google_signin_client_id="",
         google_token_file=str(tmp_path / "token.json"),
+        # Never inherit a developer's real SMTP settings from .env: tests need
+        # dev mode so verification codes are returned instead of emailed.
+        smtp_host="",
+        smtp_username="",
+        smtp_password="",
     )
     base.update(overrides)
     return Settings(**base)

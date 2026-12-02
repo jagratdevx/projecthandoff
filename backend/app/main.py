@@ -38,7 +38,6 @@ from app.services.csvstore import (
     StoreError,
     TeamArchivedError,
     ValidationError,
-    now_iso,
 )
 from app.services.drive.base import DriveAuthError, DriveError, DriveTransientError
 from app.services.drive.factory import create_drive_backend
@@ -121,11 +120,18 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
 
         warm_task.cancel()
 
+    # API docs expose the entire route surface and are an information-
+    # disclosure risk on a public deployment, so they are opt-in
+    # (PH_EXPOSE_API_DOCS). The app starts and serves normally without them.
+    docs_enabled = settings.expose_api_docs
     app = FastAPI(
         title="ProjectHandoff API",
         description="Team coordination with structured responsibility handovers. "
         "Google Drive CSV files are the single source of truth.",
         version="1.0.0",
+        openapi_url="/openapi.json" if docs_enabled else None,
+        docs_url="/docs" if docs_enabled else None,
+        redoc_url="/redoc" if docs_enabled else None,
         lifespan=lifespan,
     )
 
@@ -156,6 +162,37 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    # ------------------------------------------------------------------ #
+    # Security headers                                                    #
+    # ------------------------------------------------------------------ #
+    # Registered after CORS so it wraps that middleware: the headers land on
+    # every response, CORS preflight included, without altering the preflight
+    # itself.
+    _BASE_SECURITY_HEADERS = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "strict-origin-when-cross-origin",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=()",
+    }
+    # The /logs page is self-contained and ships inline <script>/<style>, so a
+    # strict `default-src 'none'` would break it; it is loopback-only anyway.
+    _API_CSP = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+    _HSTS = "max-age=31536000; includeSubDomains"
+
+    @app.middleware("http")
+    async def _security_headers(request: Request, call_next):
+        response = await call_next(request)
+        for name, value in _BASE_SECURITY_HEADERS.items():
+            response.headers[name] = value
+        if not request.url.path.startswith("/logs"):
+            response.headers["Content-Security-Policy"] = _API_CSP
+        # Direct TLS, or a reverse proxy that terminated it upstream.
+        forwarded = request.headers.get("x-forwarded-proto", "")
+        scheme = (forwarded.split(",")[0].strip() or request.url.scheme).lower()
+        if scheme == "https":
+            response.headers["Strict-Transport-Security"] = _HSTS
+        return response
 
     # ------------------------------------------------------------------ #
     # Consistent error responses                                          #
@@ -243,7 +280,8 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
 
     @app.get("/api/health", tags=["health"])
     async def health() -> dict:
-        return {"status": "ok", "storage_mode": app.state.backend.mode, "time": now_iso()}
+        # Public liveness probe: reveal nothing about the deployment.
+        return {"status": "ok"}
 
     # ------------------------------------------------------------------ #
     # Live log viewer (opt-in, loopback only)                             #

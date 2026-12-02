@@ -13,9 +13,8 @@ from conftest import make_settings
 
 def test_setup_status_local_mode_needs_nothing(client):
     body = client.get("/api/setup/status").json()
-    assert body["storage_mode"] == "local"
-    assert body["needs_setup"] is False
-    assert body["authorized"] is False  # meaningless locally
+    # Hardened public payload: nothing to configure, so disclose only the mode.
+    assert body == {"storage_mode": "local", "needs_setup": False}
 
 
 def _drive_settings(tmp_path, **overrides):
@@ -28,9 +27,7 @@ def test_drive_mode_unconfigured_status_allows_boot_without_host_setup(tmp_path)
     app = create_app(_drive_settings(tmp_path))
     with TestClient(app) as client:
         status = client.get("/api/setup/status").json()
-        assert status["needs_setup"] is False
-        assert status["client_configured"] is False
-        assert status["redirect_uri"].endswith("/api/drive/oauth/callback")
+        assert status == {"storage_mode": "drive", "needs_setup": False}
 
         # oauth start (host session) still refuses while unconfigured
         assert client.get("/api/drive/oauth/start").status_code == 503
@@ -81,8 +78,12 @@ def test_wizard_credentials_survive_restart(tmp_path):
     settings2 = _drive_settings(tmp_path, google_token_file=str(tmp_path / "tokens" / "token.json"))
     assert settings2.drive_configured is False
     with TestClient(create_app(settings2)) as second:
-        status = second.get("/api/setup/status").json()
-        assert status["client_configured"] is True
+        # The restored client is not disclosed publicly, but oauth start only
+        # succeeds when credentials were actually restored.
+        assert second.get("/api/setup/status").json() == {
+            "storage_mode": "drive",
+            "needs_setup": False,
+        }
         assert second.get("/api/drive/oauth/start").status_code == 200
 
 
@@ -94,7 +95,6 @@ def test_env_client_credentials_block_the_wizard(tmp_path):
         google_client_secret="GOCSPX-env-secret",
     )
     with TestClient(create_app(settings)) as client:
-        assert client.get("/api/setup/status").json()["client_configured"] is True
         refused = client.post(
             "/api/setup/drive-client",
             json={"client_id": "x.apps.googleusercontent.com", "client_secret": "GOCSPX-x"},

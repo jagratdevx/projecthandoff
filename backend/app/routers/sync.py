@@ -15,8 +15,11 @@ TOKEN_EXCHANGE_URL = "https://oauth2.googleapis.com/token"
 
 
 @router.get("/sync/status")
-async def sync_status(request: Request) -> dict:
-    """Lightweight poll target for the frontend's 10–15s sync loop."""
+async def sync_status(request: Request, user: CurrentUser) -> dict:
+    """Lightweight poll target for the frontend's 10–15s sync loop.
+
+    Authenticated: storage topology is only disclosed to signed-in users.
+    """
     backend = request.app.state.backend
     return {
         "server_time": now_iso(),
@@ -28,7 +31,7 @@ async def sync_status(request: Request) -> dict:
 
 
 @router.get("/drive/status")
-async def drive_status(request: Request, settings: SettingsDep) -> dict:
+async def drive_status(request: Request, user: CurrentUser, settings: SettingsDep) -> dict:
     backend = request.app.state.backend
     if backend.mode == "supabase":
         return {

@@ -79,6 +79,11 @@ class Settings(BaseSettings):
     # server runs in a background terminal, container, or another pane.
     log_viewer: bool = False
 
+    # Interactive API docs (/docs, /redoc, /openapi.json). Off by default: the
+    # schema describes the whole surface and is an information-disclosure
+    # surface on a public deployment. Enable only for trusted environments.
+    expose_api_docs: bool = False
+
     # Backups
     backup_retention: int = 20
 

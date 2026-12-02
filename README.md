@@ -338,6 +338,15 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 
 In `supabase` mode, Google Drive is **optional**: teams and their data work without it, and each team can connect a Drive folder at creation or later from its Team page for uploaded files.
 
+### Security defaults
+
+- **Email verification is required** before a session can call the API. Registration never issues a token; `/api/auth/verify-email` does.
+- **Rate limits**: login 5 failed attempts / 60 s per email+IP, verification codes 5 attempts / 10 min, resend 3 / 10 min — all return `429` with `Retry-After`.
+- **No account enumeration**: duplicate registration and unknown resend addresses return the same response as the normal path.
+- **API docs are off** unless `PH_EXPOSE_API_DOCS=true` (`/docs`, `/redoc`, `/openapi.json`).
+- **Security headers** are set by the backend (CSP, nosniff, frame-deny, referrer policy, Permissions-Policy); enable HSTS at your TLS proxy for the frontend host too.
+- `/api/health` is a minimal liveness probe; storage/Drive state endpoints require a signed-in user.
+
 Moving an existing dataset to Supabase is a one-time copy:
 
 ```bash

@@ -117,7 +117,9 @@ def test_google_sign_in_verifies_existing_password_account(client, monkeypatch):
         json={"name": "Gina", "email": "gina@test.dev", "password": DEFAULT_PASSWORD},
     )
     assert registered.status_code == 201
-    assert registered.json()["user"]["email_verified"] == "0"
+    registered_body = registered.json()
+    assert registered_body["verification_required"] is True
+    assert "token" not in registered_body
     blocked = client.post(
         "/api/auth/login", json={"email": "gina@test.dev", "password": DEFAULT_PASSWORD}
     )

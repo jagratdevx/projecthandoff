@@ -1,18 +1,39 @@
 from __future__ import annotations
 
-from conftest import auth_headers, register
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+from conftest import auth_headers, make_settings, register
 
 
-def test_sync_status_lightweight(client):
-    response = client.get("/api/sync/status")
+def _signed_in_client(tmp_path):
+    """A client that can register without SMTP (dev codes, no network)."""
+    settings = make_settings(tmp_path, smtp_host="", smtp_username="", smtp_password="")
+    return TestClient(create_app(settings))
+
+
+def test_sync_status_requires_authentication(client):
+    assert client.get("/api/sync/status").status_code == 401
+
+
+def test_sync_status_lightweight(tmp_path):
+    with _signed_in_client(tmp_path) as client:
+        owner = register(client, "sync-status@test.dev")
+        response = client.get("/api/sync/status", headers=auth_headers(owner["token"]))
     assert response.status_code == 200
     body = response.json()
     assert body["storage_mode"] == "local"
     assert "server_time" in body
 
 
-def test_drive_status_reports_local_mode(client):
-    response = client.get("/api/drive/status")
+def test_drive_status_requires_authentication(client):
+    assert client.get("/api/drive/status").status_code == 401
+
+
+def test_drive_status_reports_local_mode(tmp_path):
+    with _signed_in_client(tmp_path) as client:
+        owner = register(client, "drive-status@test.dev")
+        response = client.get("/api/drive/status", headers=auth_headers(owner["token"]))
     assert response.status_code == 200
     body = response.json()
     assert body["storage_mode"] == "local"

@@ -20,7 +20,11 @@ interface AuthState {
   completeTeam: (teamId: string, force?: boolean) => Promise<void>;
 }
 
-/** Registration may stop before sign-in when the server requires email verification. */
+/**
+ * Registration never signs anyone in: the server always answers with
+ * `verification_required` (and never a token), so every new account finishes
+ * through the email-verification step.
+ */
 export interface RegisterResult {
   verification_required: boolean;
   dev_code?: string;
@@ -94,23 +98,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const register = useCallback(
     async (name: string, email: string, password: string, inviteToken?: string): Promise<RegisterResult> => {
-      const data = await api<{
-        token?: string;
-        user?: User;
-        verification_required?: boolean;
-        dev_code?: string;
-      }>("/api/auth/register", {
+      // Never sign in here: the API answers registration with
+      // `verification_required` (and no token), including for an address that
+      // already has an account, so the caller always shows the code step.
+      const data = await api<{ dev_code?: string }>("/api/auth/register", {
         method: "POST",
         body: { name, email, password, invite_token: inviteToken ?? "" },
         skipAuth: true,
       });
-      if (data.token && data.user) {
-        await setSession(data.token, data.user);
-        return { verification_required: false };
-      }
-      return { verification_required: !!data.verification_required, dev_code: data.dev_code };
+      return { verification_required: true, dev_code: data.dev_code };
     },
-    [setSession],
+    [],
   );
 
   const logout = useCallback(() => {

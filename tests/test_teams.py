@@ -60,7 +60,8 @@ def test_invitation_single_use(client, team):
         "/api/auth/register",
         json={"name": "Again", "email": "once@test.dev", "password": "sup3rsecret-pass", "invite_token": invite["token"]},
     )
-    assert second.status_code == 409  # email taken; token also consumed
+    assert second.status_code == 201  # existing email gets the same quiet response
+    assert second.json()["verification_required"] is True
 
 
 def test_expired_invitation_rejected(client, team):

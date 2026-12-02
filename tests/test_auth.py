@@ -18,10 +18,13 @@ def test_register_login_and_me(client):
     assert me.json()["user"]["name"] == "Amy Chen"
 
 
-def test_duplicate_email_rejected(client):
+def test_duplicate_email_returns_same_response(client):
     register(client, "dup@test.dev")
     response = client.post("/api/auth/register", json={"name": "Other", "email": "dup@test.dev", "password": DEFAULT_PASSWORD})
-    assert response.status_code == 409
+    # Existing addresses are indistinguishable from new ones.
+    assert response.status_code == 201
+    assert response.json()["verification_required"] is True
+    assert "token" not in response.json()
 
 
 def test_wrong_password(client):

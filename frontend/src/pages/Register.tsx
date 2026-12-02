@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { MailCheck } from "lucide-react";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { User } from "../api/types";
 import { useAuth } from "../state/AuthContext";
 import { AuthShell } from "../components/AuthShell";
@@ -9,6 +9,22 @@ import { Button, Card, ErrorNote, Field, Input } from "../components/ui";
 
 const TEXT_ACTION =
   "inline-flex min-h-11 items-center rounded-lg px-1 text-sm font-semibold text-brand-700 transition-colors hover:text-brand-800 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 focus-visible:ring-offset-2 focus-visible:ring-offset-white disabled:cursor-not-allowed disabled:text-stone-400 disabled:no-underline dark:text-brand-300 dark:hover:text-brand-200 dark:focus-visible:ring-offset-stone-900";
+
+/** Seconds the API asked us to wait, when it rejected a request with 429. */
+function rateLimitWaitSeconds(err: unknown): number | null {
+  if (!(err instanceof ApiError) || err.status !== 429) return null;
+  const match = err.message.match(/(\d+)\s*seconds?/i);
+  return match ? Number(match[1]) : null;
+}
+
+/** A plain-language hint under a rate-limited error (the note shows the API text). */
+function rateLimitHint(err: unknown): string | null {
+  if (!(err instanceof ApiError) || err.status !== 429) return null;
+  const seconds = rateLimitWaitSeconds(err);
+  return seconds === null
+    ? "Too many attempts. Please wait a moment before trying again."
+    : `You can try again in ${seconds} second${seconds === 1 ? "" : "s"}.`;
+}
 
 export function Register() {
   const { register, setSession } = useAuth();
@@ -37,6 +53,7 @@ export function Register() {
   const [verifyEmail, setVerifyEmail] = useState<string | null>(null);
   const [verifyCode, setVerifyCode] = useState("");
   const [verifyError, setVerifyError] = useState<string | null>(null);
+  const [verifyHint, setVerifyHint] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [resendCooldown, setResendCooldown] = useState(0);
@@ -55,16 +72,16 @@ export function Register() {
     setLoading(true);
     try {
       const result = await register(name.trim(), email.trim(), password);
-      if (result.verification_required) {
-        setVerifyEmail(email.trim());
-        setVerifyCode("");
-        setVerifyError(null);
-        setDevCode(result.dev_code ?? null);
-        setResendNote(null);
-        setResendCooldown(0);
-        return;
-      }
-      navigate(destination, { replace: true });
+      // Registration never signs in: the API answers every attempt (including
+      // one for an address that already has an account) the same way, so the
+      // verification step is always shown instead of navigating away.
+      setVerifyEmail(email.trim());
+      setVerifyCode("");
+      setVerifyError(null);
+      setVerifyHint(null);
+      setDevCode(result.dev_code ?? null);
+      setResendNote(null);
+      setResendCooldown(0);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -76,6 +93,7 @@ export function Register() {
     event.preventDefault();
     if (!verifyEmail) return;
     setVerifyError(null);
+    setVerifyHint(null);
     setVerifying(true);
     try {
       const data = await api<{ token: string; user: User }>("/api/auth/verify-email", {
@@ -87,6 +105,7 @@ export function Register() {
       navigate(destination, { replace: true });
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : "That code did not work");
+      setVerifyHint(rateLimitHint(err));
     } finally {
       setVerifying(false);
     }
@@ -95,6 +114,7 @@ export function Register() {
   const resend = async () => {
     if (!verifyEmail || resending || resendCooldown > 0) return;
     setVerifyError(null);
+    setVerifyHint(null);
     setResending(true);
     try {
       const data = await api<{ verification_required: boolean; dev_code?: string }>("/api/auth/resend-verification", {
@@ -107,6 +127,11 @@ export function Register() {
       setResendNote(`A fresh code is on its way to ${verifyEmail}.`);
     } catch (err) {
       setVerifyError(err instanceof Error ? err.message : "Could not resend the code");
+      setVerifyHint(rateLimitHint(err));
+      // A rate-limited resend must not reopen the button early: never shrink
+      // an active cooldown, and honour the wait the API asked for.
+      const wait = rateLimitWaitSeconds(err);
+      if (wait !== null) setResendCooldown((value) => Math.max(value, wait));
     } finally {
       setResending(false);
     }
@@ -116,6 +141,7 @@ export function Register() {
     setVerifyEmail(null);
     setVerifyCode("");
     setVerifyError(null);
+    setVerifyHint(null);
     setDevCode(null);
     setResendNote(null);
     setResendCooldown(0);
@@ -149,7 +175,16 @@ export function Register() {
               </p>
             </div>
 
-            <div aria-live="polite">{verifyError && <ErrorNote message={verifyError} />}</div>
+            <p className="text-xs leading-relaxed text-stone-500 dark:text-stone-400">
+              If this email already has an account, we've sent a reminder to sign in instead.
+            </p>
+
+            <div aria-live="polite" className="space-y-1.5">
+              {verifyError && <ErrorNote message={verifyError} />}
+              {verifyHint && (
+                <p className="px-1 text-xs leading-relaxed text-stone-500 dark:text-stone-400">{verifyHint}</p>
+              )}
+            </div>
 
             <form onSubmit={verify} className="space-y-4">
               <Field label="Verification code" hint="From the email we just sent. It expires shortly.">

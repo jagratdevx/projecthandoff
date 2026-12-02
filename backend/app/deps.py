@@ -70,6 +70,11 @@ async def get_current_user(
     user = await load_user(db, claims.get("sub", ""))
     if user is None or user.get("status") != "active":
         raise HTTPException(status_code=401, detail="Account is inactive or no longer exists")
+    # Enforced centrally so every authenticated endpoint is covered. Only an
+    # explicit "0" is unverified; legacy rows with an empty/missing column keep
+    # working (grandfathered as verified).
+    if (user.get("email_verified") or "").strip() == "0" and not settings.allow_unverified_login:
+        raise HTTPException(status_code=403, detail="Email not verified")
     return user
 
 

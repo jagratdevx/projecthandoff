@@ -23,6 +23,11 @@ def _verification_rows(client) -> list[dict]:
     return parse_csv("email_verifications", path.read_text("utf-8"))
 
 
+def _user_rows(client) -> list[dict]:
+    path = Path(client.app.state.settings.local_data_dir) / "TeamData" / "users.csv"
+    return parse_csv("users", path.read_text("utf-8"))
+
+
 def _login(client, email: str):
     return client.post("/api/auth/login", json={"email": email, "password": DEFAULT_PASSWORD})
 
@@ -32,9 +37,13 @@ def test_register_requires_verification_and_stores_hashed_code(client):
     assert response.status_code == 201, response.text
     body = response.json()
     assert body["verification_required"] is True
-    assert body["user"]["email_verified"] == "0"
+    # No session is issued until the address is verified.
+    assert "token" not in body
+    assert "user" not in body
     assert len(body["dev_code"]) == 6 and body["dev_code"].isdigit()
-    assert body["token"]
+
+    user = next(row for row in _user_rows(client) if row["email"] == "vera@test.dev")
+    assert user["email_verified"] == "0"
 
     settings = client.app.state.settings
     rows = [r for r in _verification_rows(client) if r["email"] == "vera@test.dev"]
@@ -42,7 +51,7 @@ def test_register_requires_verification_and_stores_hashed_code(client):
     row = rows[0]
     assert row["purpose"] == "signup"
     assert row["used"] == "0"
-    assert row["user_id"] == body["user"]["user_id"]
+    assert row["user_id"] == user["user_id"]
     assert row["expires_at"] > now_iso()
     assert row["token_hash"] != body["dev_code"]
     assert row["token_hash"] == hash_invite_code(body["dev_code"], settings.secret_key)

@@ -5,7 +5,7 @@ import secrets
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from app.auth_google import verify_google_token
 from app.deps import CurrentUser, DbDep, SettingsDep, invalidate_user_cache
@@ -14,11 +14,12 @@ from app.schemas.api import (
     PasswordChangeIn, ProfileUpdateIn, RegisterIn,
 )
 from app.security import create_token, hash_invite_code, hash_password, verify_password
+from app.services import ratelimit
 from app.services.activity import ACTION_MEMBER_JOINED
 from app.services.csvstore import now_iso, new_id
 from app.services.drive.base import DriveError
 from app.services.drive_share import share_resources_with_member
-from app.services.mailer import send_verification_code
+from app.services.mailer import send_account_exists, send_verification_code
 from app.services.memberships import (
     active_memberships as active_team_memberships,
     add_team_membership as add_membership_record,
@@ -33,6 +34,25 @@ import logging
 logger = logging.getLogger("projecthandoff")
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+def _client_key(request: Request, email: str) -> str:
+    """Rate-limit bucket for this request.
+
+    Uses the transport peer only; ``X-Forwarded-For`` is attacker-controlled
+    here (the app is not documented to run behind a trusted proxy) so it is
+    deliberately ignored.
+    """
+    ip = request.client.host if request.client else "unknown"
+    return ratelimit.key(ip, email)
+
+
+def _too_many(detail: str, retry_after: int) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail=detail,
+        headers={"Retry-After": str(retry_after)},
+    )
 
 
 def _make_token(settings: SettingsDep, user: dict) -> str:
@@ -107,13 +127,49 @@ def _is_unverified(user: dict) -> bool:
     return (user.get("email_verified") or "").strip() == "0"
 
 
+async def _invalidate_open_codes(db: DbDep, email: str) -> None:
+    """Mark outstanding signup codes for an address as used."""
+
+    def invalidate(records: list[dict]) -> list[dict]:
+        for item in records:
+            if (
+                item.get("email", "").lower() == email
+                and item.get("purpose") == "signup"
+                and item.get("used") != "1"
+            ):
+                item["used"] = "1"
+        return records
+
+    await db.mutate("email_verifications", invalidate)
+
+
+async def _register_existing(db: DbDep, settings: SettingsDep, email: str) -> dict:
+    """Respond to a signup for an address that is already known.
+
+    Always the same status and shape as a fresh signup so the endpoint cannot
+    be used to enumerate accounts. Unverified accounts get a new code;
+    verified accounts get a "you already have an account" email instead.
+    """
+    users = await db.query("users")
+    user = next((u for u in users if u.get("email", "").lower() == email), None)
+    if user is None:
+        # The row vanished between our checks: stay quiet and create nothing.
+        return {"verification_required": True}
+    if _is_unverified(user):
+        await _invalidate_open_codes(db, email)
+        code = await _issue_verification_code(db, settings, email, user["user_id"])
+        return _verification_payload(settings, code)
+    await send_account_exists(email, settings)
+    return {"verification_required": True}
+
+
 @router.post("/register", status_code=201)
 async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dict:
     email = payload.email.lower().strip()
 
     users = await db.query("users")
     if any(u.get("email", "").lower() == email for u in users):
-        raise HTTPException(status_code=409, detail="An account with this email already exists")
+        return await _register_existing(db, settings, email)
 
     team_id, role = "", "member"
     department_id, department_role = "", "volunteer"
@@ -158,10 +214,19 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
     }
 
     def add_user(rows: list[dict]) -> list[dict]:
+        # Re-check inside the serialized write: a concurrent signup for the
+        # same address must not create a second account.
+        if any(row.get("email", "").lower() == email for row in rows):
+            return rows
         rows.append(user)
+        created["ok"] = True
         return rows
 
+    created = {"ok": False}
     await db.mutate("users", add_user)
+    if not created["ok"]:
+        return await _register_existing(db, settings, email)
+
     await db.insert(
         "credentials",
         {"user_id": user_id, "password_hash": hash_password(payload.password), "created_at": now_iso()},
@@ -186,11 +251,9 @@ async def register(payload: RegisterIn, db: DbDep, settings: SettingsDep) -> dic
     invalidate_user_cache(user_id)
     code = await _issue_verification_code(db, settings, email, user_id)
 
-    return {
-        "token": _make_token(settings, user),
-        "user": user,
-        **_verification_payload(settings, code),
-    }
+    # No session is handed out before the address is verified: the caller must
+    # complete /verify-email, which signs the account in.
+    return _verification_payload(settings, code)
 
 
 async def _log_join(db: DbDep, team_id: str, user: dict) -> None:
@@ -206,26 +269,42 @@ async def _log_join(db: DbDep, team_id: str, user: dict) -> None:
 
 
 @router.post("/login")
-async def login(payload: LoginIn, db: DbDep, settings: SettingsDep) -> dict:
+async def login(payload: LoginIn, request: Request, db: DbDep, settings: SettingsDep) -> dict:
+    email = payload.email.lower().strip()
+    bucket = _client_key(request, email)
+    wait = ratelimit.login_limiter.retry_after(bucket)
+    if wait is not None:
+        raise _too_many(f"Too many sign-in attempts. Try again in {wait} seconds.", wait)
+
     users = await db.query("users")
-    user = next((u for u in users if u.get("email", "").lower() == payload.email.lower().strip()), None)
+    user = next((u for u in users if u.get("email", "").lower() == email), None)
     if user is None:
+        ratelimit.login_limiter.hit(bucket)
         raise HTTPException(status_code=401, detail="Invalid email or password")
     creds = await db.query("credentials")
     cred = next((c for c in creds if c.get("user_id") == user["user_id"]), None)
     if cred is None or not verify_password(payload.password, cred.get("password_hash", "")):
+        ratelimit.login_limiter.hit(bucket)
         raise HTTPException(status_code=401, detail="Invalid email or password")
     if user.get("status") != "active":
+        ratelimit.login_limiter.hit(bucket)
         raise HTTPException(status_code=403, detail="This account is inactive")
     if _is_unverified(user) and not settings.allow_unverified_login:
+        ratelimit.login_limiter.hit(bucket)
         raise HTTPException(status_code=403, detail="Email not verified")
+    ratelimit.login_limiter.clear(bucket)
     return {"token": _make_token(settings, user), "user": user}
 
 
 @router.post("/verify-email")
-async def verify_email(payload: EmailVerifyIn, db: DbDep, settings: SettingsDep) -> dict:
+async def verify_email(payload: EmailVerifyIn, request: Request, db: DbDep, settings: SettingsDep) -> dict:
     """Consume a signup code, mark the account verified and sign the user in."""
     email = payload.email.lower().strip()
+    bucket = _client_key(request, email)
+    wait = ratelimit.verify_limiter.retry_after(bucket)
+    if wait is not None:
+        raise _too_many(f"Too many verification attempts. Try again in {wait} seconds.", wait)
+
     code = payload.code.strip()
     now = now_iso()
     rows = await db.query("email_verifications")
@@ -237,9 +316,11 @@ async def verify_email(payload: EmailVerifyIn, db: DbDep, settings: SettingsDep)
         and (row.get("expires_at") or "") > now
     ]
     if not candidates:
+        ratelimit.verify_limiter.hit(bucket)
         raise HTTPException(status_code=400, detail="This verification code is invalid or has expired")
     record = max(candidates, key=lambda row: row.get("created_at", ""))
     if not hmac.compare_digest(record.get("token_hash", ""), _code_hash(code, settings)):
+        ratelimit.verify_limiter.hit(bucket)
         raise HTTPException(status_code=400, detail="This verification code is invalid or has expired")
 
     user_id = record.get("user_id", "")
@@ -264,37 +345,40 @@ async def verify_email(payload: EmailVerifyIn, db: DbDep, settings: SettingsDep)
 
     await db.mutate("users", mark_verified)
     invalidate_user_cache(user_id)
+    ratelimit.verify_limiter.clear(bucket)
     return {"token": _make_token(settings, verified), "user": verified}
 
 
 @router.post("/resend-verification")
-async def resend_verification(payload: EmailResendIn, db: DbDep, settings: SettingsDep) -> dict:
+async def resend_verification(payload: EmailResendIn, request: Request, db: DbDep, settings: SettingsDep) -> dict:
     email = payload.email.lower().strip()
+    bucket = _client_key(request, email)
+    wait = ratelimit.resend_limiter.retry_after(bucket)
+    if wait is not None:
+        raise _too_many(f"Too many verification requests. Try again in {wait} seconds.", wait)
+
     now = time.monotonic()
     last = _resend_last.get(email)
     if last is not None and now - last < RESEND_COOLDOWN_SECONDS:
-        raise HTTPException(status_code=429, detail="Please wait a minute before requesting another code")
+        raise HTTPException(
+            status_code=429,
+            detail="Please wait a minute before requesting another code",
+            headers={"Retry-After": str(RESEND_COOLDOWN_SECONDS)},
+        )
+
+    # Count the request before looking the address up: probing unknown
+    # addresses must cost the same budget as real ones.
+    ratelimit.resend_limiter.hit(bucket)
 
     users = await db.query("users")
     user = next((u for u in users if u.get("email", "").lower() == email), None)
-    if user is None:
-        raise HTTPException(status_code=404, detail="No account found with this email")
-    if not _is_unverified(user):
-        raise HTTPException(status_code=400, detail="This email is already verified")
+    if user is None or not _is_unverified(user):
+        # Unknown and already-verified addresses get the same quiet 200: the
+        # response must not reveal whether an account exists.
+        return {"verification_required": True}
 
     _resend_last[email] = now
-
-    def invalidate_previous(records: list[dict]) -> list[dict]:
-        for item in records:
-            if (
-                item.get("email", "").lower() == email
-                and item.get("purpose") == "signup"
-                and item.get("used") != "1"
-            ):
-                item["used"] = "1"
-        return records
-
-    await db.mutate("email_verifications", invalidate_previous)
+    await _invalidate_open_codes(db, email)
     code = await _issue_verification_code(db, settings, email, user["user_id"])
     return _verification_payload(settings, code)
 

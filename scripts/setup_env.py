@@ -158,6 +158,10 @@ def main() -> int:
         choices=["auto", "supabase", "drive", "local"],
         help="force a storage mode (default: supabase when Supabase is configured)",
     )
+    parser.add_argument("--frontend-url", default=None, help="public URL of the React app")
+    parser.add_argument("--api-url", default=None, help="public URL of this backend (used for Drive OAuth)")
+    parser.add_argument("--cors-origins", default=None, help="comma-separated allowed origins")
+    parser.add_argument("--log-viewer", default=None, choices=["true", "false"], help="serve /logs")
     args = parser.parse_args()
 
     current = read_env(ENV_PATH)
@@ -190,6 +194,18 @@ def main() -> int:
     updates["PH_SUPABASE_FILES_TABLE"] = current.get("PH_SUPABASE_FILES_TABLE", "ph_files") or "ph_files"
     if mode == "local":
         updates["PH_ALLOW_LOCAL_STORAGE"] = "true"
+
+    if args.frontend_url:
+        updates["PH_FRONTEND_URL"] = args.frontend_url.rstrip("/")
+        if not args.cors_origins:
+            updates["PH_CORS_ORIGINS"] = updates["PH_FRONTEND_URL"]
+    if args.cors_origins:
+        updates["PH_CORS_ORIGINS"] = args.cors_origins
+    if args.api_url:
+        api_url = args.api_url.rstrip("/")
+        updates["PH_GOOGLE_OAUTH_REDIRECT_URI"] = f"{api_url}/api/drive/oauth/callback"
+    if args.log_viewer:
+        updates["PH_LOG_VIEWER"] = args.log_viewer
 
     write_env(ENV_PATH, updates)
     print(f"\nWrote {ENV_PATH}")

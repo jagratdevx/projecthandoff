@@ -97,7 +97,7 @@ Without them the Google button stays hidden and Drive is unavailable; email/pass
 ### 1. Backend
 
 ```bash
-cd ProjectHandoff/backend
+cd backend
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
 cp ../.env.example ../.env   # or, preferred cross-platform: python ../scripts/setup_env.py
@@ -106,14 +106,14 @@ cp ../.env.example ../.env   # or, preferred cross-platform: python ../scripts/s
 For **development without Google credentials** (explicit, opt-in local mode):
 
 ```bash
-# in ProjectHandoff/.env
+# in .env at the repository root
 PH_STORAGE_MODE=local
 PH_ALLOW_LOCAL_STORAGE=true
 PH_SECRET_KEY=any-dev-secret
-PH_LOCAL_DATA_DIR=            # optional; defaults to ProjectHandoff/data (gitignored)
+PH_LOCAL_DATA_DIR=            # optional; defaults to data/ at the repository root (gitignored)
 ```
 
-Run it (from `ProjectHandoff/backend`):
+Run it (from `backend/`):
 
 ```bash
 .venv/bin/python -m uvicorn app.main:create_app --factory --port 8000
@@ -124,7 +124,7 @@ The backend never silently falls back between storage modes: `auto` requires Dri
 ### 2. Frontend
 
 ```bash
-cd ProjectHandoff/frontend
+cd frontend
 npm install
 npm run dev       # http://localhost:5173, /api proxied to http://localhost:8000
 ```
@@ -317,7 +317,7 @@ When you can't carry a task anymore (graduating, exams, switching teams):
 | `PH_SUPABASE_URL`, `PH_SUPABASE_SERVICE_KEY` | Supabase project URL and service-role key (structured tables) |
 | `PH_SUPABASE_FILES_TABLE` | Postgres table holding the CSV tables (default `ph_files`) |
 | `PH_ALLOW_LOCAL_STORAGE` | explicit opt-in for local mode |
-| `PH_LOCAL_DATA_DIR` | local-mode data directory (default `<ProjectHandoff>/data`) |
+| `PH_LOCAL_DATA_DIR` | local-mode data directory (default `<repository root>/data`) |
 | `PH_GOOGLE_CLIENT_ID/SECRET` | Google OAuth client credentials (or enter once in the `/setup` wizard) |
 | `PH_GOOGLE_OAUTH_REDIRECT_URI` | must match the Google Cloud console exactly |
 | `PH_GOOGLE_TOKEN_FILE` | where the optional host OAuth token is stored (gitignored); team tokens live next to it under `teams/{team_id}/` |
@@ -362,7 +362,7 @@ The suite covers CSV serialization round-trips (including legacy invitation head
 ## Project layout
 
 ```
-ProjectHandoff/
+projecthandoff/                    # repository root
 ├── backend/
 │   ├── app/
 │   │   ├── main.py            # create_app factory, lifespan, exception mapping

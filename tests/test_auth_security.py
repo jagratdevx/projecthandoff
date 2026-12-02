@@ -227,3 +227,27 @@ def test_resend_verification_capped_at_three_per_window(client):
     blocked = client.post("/api/auth/resend-verification", json={"email": "ghost2@test.dev"})
     assert blocked.status_code == 429
     assert int(blocked.headers["Retry-After"]) > 0
+
+
+def test_login_rate_limit_cannot_be_evaded_with_forwarded_for(client):
+    """The bucket is per account; rotating X-Forwarded-For must not reset it.
+
+    Uvicorn's proxy-header middleware trusts XFF from localhost, so an
+    IP-keyed limiter is spoofable behind a tunnel. This pins the account-keyed
+    behaviour.
+    """
+    email = "xff@test.dev"
+    for index in range(5):
+        response = client.post(
+            "/api/auth/login",
+            json={"email": email, "password": "wrong-password"},
+            headers={"X-Forwarded-For": f"198.51.100.{index}"},
+        )
+        assert response.status_code == 401, response.text
+    blocked = client.post(
+        "/api/auth/login",
+        json={"email": email, "password": "wrong-password"},
+        headers={"X-Forwarded-For": "203.0.113.9"},
+    )
+    assert blocked.status_code == 429, blocked.text
+    assert blocked.headers["Retry-After"]

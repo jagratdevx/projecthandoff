@@ -191,6 +191,11 @@ async def approve_gig(gig_id: str, user: CurrentUser, db: DbDep) -> dict:
     team_id = require_team(user)
     gig = await _get_gig(db, team_id, gig_id)
     await _require_manage_gig(db, user, team_id, gig)
+    if gig.get("claimed_by") and gig.get("claimed_by") == user["user_id"]:
+        raise HTTPException(
+            status_code=403,
+            detail="You cannot approve your own work — another reviewer must approve it",
+        )
     try:
         points = int(str(gig.get("points", "")).strip())
     except ValueError:

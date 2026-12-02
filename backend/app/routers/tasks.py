@@ -55,14 +55,34 @@ def _can_edit_task(user: dict, task: dict, coordinators: set[str], department_id
     return bool(dept) and dept in coordinators
 
 
+async def _plain_volunteer(db: DbDep, user: dict, team_id: str) -> bool:
+    """True for members with neither full access nor a department coordinator role."""
+    if has_full_access(user):
+        return False
+    return not await coordinator_of(db, team_id, user["user_id"])
+
+
+async def _incoming_handover_task_ids(db: DbDep, user: dict, team_id: str) -> set[str]:
+    """Tasks handed to this member, which they may inspect before accepting."""
+    return {
+        row.get("task_id", "")
+        for row in await db.query("handovers", team_id)
+        if row.get("proposed_owner_id") == user["user_id"]
+        and row.get("status") in ("pending", "clarification_requested")
+    }
+
+
 async def _require_task_visible(db: DbDep, user: dict, team_id: str, task: dict) -> None:
     department_id = await _effective_department(db, team_id, task)
-    if not department_id:
-        # Legacy unscoped tasks keep their original team-wide visibility.
-        return
-    allowed = await visible_department_ids(db, user, team_id)
-    if allowed is not None and department_id not in allowed:
-        raise HTTPException(status_code=404, detail="Task not found")
+    if department_id:
+        allowed = await visible_department_ids(db, user, team_id)
+        if allowed is not None and department_id not in allowed:
+            raise HTTPException(status_code=404, detail="Task not found")
+    # Volunteers only see the work assigned to them (plus anything currently
+    # being handed to them). Coordinators keep their whole department.
+    if await _plain_volunteer(db, user, team_id) and task.get("assigned_to") != user["user_id"]:
+        if task.get("task_id") not in await _incoming_handover_task_ids(db, user, team_id):
+            raise HTTPException(status_code=404, detail="Task not found")
 
 
 async def _validate_refs(db: DbDep, team_id: str, payload: TaskCreateIn | TaskUpdateIn) -> None:
@@ -106,12 +126,22 @@ async def list_tasks(
     team_id = require_team(user)
     projects = {p.get("project_id", ""): p for p in await db.query("projects", team_id)}
     allowed = await visible_department_ids(db, user, team_id)
+    plain_volunteer = await _plain_volunteer(db, user, team_id)
+    incoming_tasks = (
+        await _incoming_handover_task_ids(db, user, team_id) if plain_volunteer else set()
+    )
     tasks = []
     for task in await db.query("tasks", team_id):
         effective = await _effective_department(db, team_id, task, projects)
         if effective:
             if allowed is not None and effective not in allowed:
                 continue
+        if (
+            plain_volunteer
+            and task.get("assigned_to") != user["user_id"]
+            and task.get("task_id") not in incoming_tasks
+        ):
+            continue
         if department_id and effective != department_id:
             continue
         tasks.append(task)
@@ -210,6 +240,21 @@ async def request_task_status(
     team_id = require_team(user)
     task = await _get_task(db, user, task_id)
     await _require_task_visible(db, user, team_id, task)
+    if task.get("gig_id"):
+        raise HTTPException(
+            status_code=400,
+            detail="This task is reviewed through its gig — submit the gig from the Gigs page instead",
+        )
+    department_id = await _effective_department(db, team_id, task)
+    if task.get("assigned_to") != user["user_id"]:
+        can_manage = has_full_access(user) or (
+            department_id and department_id in await coordinator_of(db, team_id, user["user_id"])
+        )
+        if not can_manage:
+            raise HTTPException(
+                status_code=403,
+                detail="Only the task's assignee can request a status change",
+            )
     if payload.status == task.get("status", ""):
         raise HTTPException(status_code=400, detail="The task is already in that status")
     existing = [r for r in await db.query("task_status_requests", team_id) if r.get("task_id") == task_id]
@@ -452,9 +497,6 @@ async def update_task(task_id: str, payload: TaskUpdateIn, user: CurrentUser, db
     await _require_task_visible(db, user, team_id, task)
     await _validate_refs(db, team_id, payload)
     department_id = await _effective_department(db, team_id, task)
-    if payload.assigned_to:
-        await _validate_assignee(db, team_id, payload.assigned_to, department_id)
-
     sub_coordinators = await coordinator_of(db, team_id, user["user_id"])
     departments = await db.query("departments", team_id)
     coordinators = sub_coordinators | {
@@ -465,8 +507,28 @@ async def update_task(task_id: str, payload: TaskUpdateIn, user: CurrentUser, db
             status_code=403,
             detail="Only the department coordinator, department coordinator or overseers can edit this task",
         )
+
+    # Moving a task into another department requires rights over the TARGET
+    # department, not just the one it is leaving.
+    target_department = department_id
+    if payload.department_id is not None and payload.department_id != task.get("department_id", ""):
+        if not has_full_access(user) and payload.department_id not in sub_coordinators:
+            raise HTTPException(
+                status_code=403,
+                detail="Only an overseer or the target department's coordinator can move this task",
+            )
+        target_department = payload.department_id
+
+    if payload.assigned_to:
+        await _validate_assignee(db, team_id, payload.assigned_to, target_department)
+
     if payload.assigned_to and payload.assigned_to != task.get("assigned_to", ""):
-        if not (has_full_access(user) or (department_id and department_id in sub_coordinators)):
+        allowed_to_reassign = (
+            has_full_access(user)
+            or (department_id and department_id in sub_coordinators)
+            or (target_department and target_department in sub_coordinators)
+        )
+        if not allowed_to_reassign:
             raise HTTPException(status_code=403, detail="Only a coordinator or overseer can reassign this task")
 
     changes: list[str] = []

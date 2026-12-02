@@ -23,10 +23,10 @@ def _add_department_member(client, team, department_id, user_id, role="volunteer
     return response.json()
 
 
-def _create_task(client, team, title, department_id=""):
+def _create_task(client, team, title, department_id="", assigned_to=""):
     response = client.post(
         "/api/tasks",
-        json={"title": title, "department_id": department_id},
+        json={"title": title, "department_id": department_id, "assigned_to": assigned_to},
         headers=team["headers"],
     )
     assert response.status_code == 201, response.text
@@ -59,8 +59,8 @@ def test_full_access_sees_every_pending_request_enriched(client, team):
     _add_department_member(client, team, dept_a["department_id"], member_a["user"]["user_id"])
     _add_department_member(client, team, dept_b["department_id"], member_b["user"]["user_id"])
 
-    task_a = _create_task(client, team, "Pack the kits", dept_a["department_id"])
-    task_b = _create_task(client, team, "Call the sponsors", dept_b["department_id"])
+    task_a = _create_task(client, team, "Pack the kits", dept_a["department_id"], member_a["user"]["user_id"])
+    task_b = _create_task(client, team, "Call the sponsors", dept_b["department_id"], member_b["user"]["user_id"])
     request_a = _request_status(client, auth_headers(member_a["token"]), task_a["task_id"])
     _request_status(client, auth_headers(member_b["token"]), task_b["task_id"])
 
@@ -84,8 +84,8 @@ def test_department_coordinator_sees_only_their_department(client, team):
     _add_department_member(client, team, dept_a["department_id"], member_a["user"]["user_id"])
     _add_department_member(client, team, dept_b["department_id"], member_b["user"]["user_id"])
 
-    task_a = _create_task(client, team, "Pack the kits", dept_a["department_id"])
-    task_b = _create_task(client, team, "Call the sponsors", dept_b["department_id"])
+    task_a = _create_task(client, team, "Pack the kits", dept_a["department_id"], member_a["user"]["user_id"])
+    task_b = _create_task(client, team, "Call the sponsors", dept_b["department_id"], member_b["user"]["user_id"])
     _request_status(client, auth_headers(member_a["token"]), task_a["task_id"])
     _request_status(client, auth_headers(member_b["token"]), task_b["task_id"])
 
@@ -103,7 +103,7 @@ def test_plain_member_cannot_open_the_queue(client, team):
 
 def test_status_request_and_decision_notify_the_right_people(client, team):
     member = invite_and_join(client, team, "queue-notify@test.dev")
-    task = _create_task(client, team, "Prepare slides")
+    task = _create_task(client, team, "Prepare slides", assigned_to=member["user"]["user_id"])
 
     request = _request_status(client, auth_headers(member["token"]), task["task_id"])
 
@@ -125,7 +125,7 @@ def test_status_request_and_decision_notify_the_right_people(client, team):
 
 def test_status_rejection_notifies_the_requester(client, team):
     member = invite_and_join(client, team, "queue-reject@test.dev")
-    task = _create_task(client, team, "Sort cables")
+    task = _create_task(client, team, "Sort cables", assigned_to=member["user"]["user_id"])
     request = _request_status(client, auth_headers(member["token"]), task["task_id"])
 
     rejected = client.post(

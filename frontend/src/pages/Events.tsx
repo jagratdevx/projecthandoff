@@ -2,9 +2,10 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, Plus } from "lucide-react";
 import { api } from "../api/client";
-import type { Event } from "../api/types";
+import type { Department, Event } from "../api/types";
 import { useResource } from "../hooks/useResource";
 import { useVolunteerMode } from "../hooks/useVolunteerMode";
+import { useAuth } from "../state/AuthContext";
 import { useToast } from "../state/ToastContext";
 import { AdminOnly } from "../components/AdminOnly";
 import { Badge, Button, EmptyState, Field, Input, Modal, PageHeader, ProgressBar, Select, SkeletonList, Tabs, Textarea } from "../components/ui";
@@ -16,14 +17,34 @@ type EventsTab = "events" | "departments";
 
 export function Events() {
   const toast = useToast();
+  const { user, team, departments: myDepartments } = useAuth();
   const volunteer = useVolunteerMode();
   const { data, loading, error, reload } = useResource<Event[]>(() => api("/api/events"), [], 15000);
+  const { data: visibleDepartments } = useResource<Department[]>(
+    () => (team ? api<Department[]>("/api/departments") : Promise.resolve([])),
+    [team?.team_id],
+    30000,
+  );
   const [createOpen, setCreateOpen] = useState(false);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [tab, setTab] = useState<EventsTab>("events");
-  const events = data ?? [];
+
+  // A department coordinator keeps the Events tab, but only for the events
+  // that contain a department they lead.
+  const fullAccess = ["owner", "admin", "council", "teacher"].includes(user?.role ?? "");
+  const coordinatedIds = new Set(
+    myDepartments.filter((department) => department.role === "coordinator").map((department) => department.department_id),
+  );
+  const coordinatorOnly = !fullAccess && coordinatedIds.size > 0;
+  const scopedDepartments = coordinatorOnly
+    ? (visibleDepartments ?? []).filter((department) => coordinatedIds.has(department.department_id))
+    : (visibleDepartments ?? []);
+  const visibleEventIds = new Set(scopedDepartments.map((department) => department.event_id));
+  const events = coordinatorOnly
+    ? (data ?? []).filter((event) => visibleEventIds.has(event.event_id))
+    : (data ?? []);
 
   const create = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -46,13 +67,19 @@ export function Events() {
     <div>
       <PageHeader
         title="Events"
-        subtitle={volunteer ? "Find your event and get to work" : "School events and competitions, organized by department"}
+        subtitle={
+          coordinatorOnly
+            ? "Your department's events and competitions"
+            : volunteer
+              ? "Find your event and get to work"
+              : "School events and competitions, organized by department"
+        }
         actions={
-          <AdminOnly>
+          fullAccess ? (
             <Button onClick={() => setCreateOpen(true)}>
               <Plus className="h-4 w-4" aria-hidden /> New event
             </Button>
-          </AdminOnly>
+          ) : undefined
         }
       />
 

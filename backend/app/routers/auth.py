@@ -39,12 +39,13 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 def _client_key(request: Request, email: str) -> str:
     """Rate-limit bucket for this request.
 
-    Uses the transport peer only; ``X-Forwarded-For`` is attacker-controlled
-    here (the app is not documented to run behind a trusted proxy) so it is
-    deliberately ignored.
+    Keyed on the account, not the transport peer: uvicorn's proxy-header
+    middleware rewrites ``request.client.host`` from an attacker-supplied
+    ``X-Forwarded-For`` when the peer is localhost (common behind a tunnel), so
+    any IP-based bucket is spoofable. The account itself is the resource being
+    protected, and an attacker cannot rotate it without knowing the email.
     """
-    ip = request.client.host if request.client else "unknown"
-    return ratelimit.key(ip, email)
+    return ratelimit.key("account", email)
 
 
 def _too_many(detail: str, retry_after: int) -> HTTPException:

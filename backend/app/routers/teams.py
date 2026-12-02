@@ -793,6 +793,8 @@ async def _perform_exceptional_award(db: DbDep, user: dict, team_id: str, payloa
     )
     if target is None:
         raise HTTPException(status_code=404, detail="Member not found")
+    if payload.user_id == user["user_id"]:
+        raise HTTPException(status_code=403, detail="You cannot award credits to yourself")
 
     department_id = ""
     if not has_full_access(user):

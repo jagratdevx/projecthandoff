@@ -83,7 +83,9 @@ def test_task_edit_permission(client, team):
     response = client.patch(
         f"/api/tasks/{task['task_id']}", json={"status": "Completed"}, headers=auth_headers(other["token"])
     )
-    assert response.status_code == 403
+    # Volunteers cannot see tasks assigned to someone else, so the task is 404
+    # rather than a 403 that would confirm it exists.
+    assert response.status_code == 404
 
 
 def test_task_filters_and_search(client, team):
@@ -104,7 +106,10 @@ def test_task_delete_by_creator(client, team):
 
 def test_comments(client, team):
     member = invite_and_join(client, team, "commenter@test.dev")
-    task = client.post("/api/tasks", json={"title": "C"}, headers=team["headers"]).json()
+    task = client.post(
+        "/api/tasks", json={"title": "C", "assigned_to": member["user"]["user_id"]},
+        headers=team["headers"],
+    ).json()
     response = client.post(
         f"/api/tasks/{task['task_id']}/comments",
         json={"comment": "First comment, with, commas"},

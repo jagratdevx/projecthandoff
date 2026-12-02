@@ -125,10 +125,11 @@ export function Handovers() {
   };
 
   const accept = async (handover: Handover) => {
+    if (acceptingId) return;
     setAcceptingId(handover.handover_id);
     try {
       await api(`/api/handovers/${handover.handover_id}/accept`, { method: "POST" });
-      toast.push("success", "Handover accepted — the task is now yours");
+      toast.push("success", "Handover accepted — the previous owner and coordinators can see it.");
       await reloadAll();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Could not accept the handover");
@@ -145,7 +146,7 @@ export function Handovers() {
 
   const runAction = async (event: FormEvent) => {
     event.preventDefault();
-    if (!actionTarget || !actionText.trim()) return;
+    if (!actionTarget || !actionText.trim() || actionBusy) return;
     setActionBusy(true);
     setActionError(null);
     try {
@@ -154,13 +155,16 @@ export function Handovers() {
           method: "POST",
           body: { reason: actionText.trim() },
         });
-        toast.push("success", "Handover declined — ownership is unchanged");
+        toast.push(
+          "success",
+          "Handover declined — your reason is posted to the task for the previous owner.",
+        );
       } else {
         await api(`/api/handovers/${actionTarget.handover.handover_id}/clarify`, {
           method: "POST",
           body: { question: actionText.trim() },
         });
-        toast.push("success", "Question sent to the previous owner");
+        toast.push("success", "Your message was sent to the other member and coordinators.");
       }
       setActionTarget(null);
       setActionText("");
@@ -348,6 +352,7 @@ export function Handovers() {
                     <Button
                       variant="secondary"
                       className="min-h-11 px-3 py-1.5 text-xs"
+                      disabled={acceptingId !== null || actionBusy}
                       onClick={() => openAction(handover, "reject")}
                     >
                       <X className="h-3.5 w-3.5" aria-hidden /> Decline
@@ -355,6 +360,7 @@ export function Handovers() {
                     <Button
                       variant="ghost"
                       className="min-h-11 px-3 py-1.5 text-xs"
+                      disabled={acceptingId !== null || actionBusy}
                       onClick={() => openAction(handover, "clarify")}
                     >
                       <MessageCircleQuestion className="h-3.5 w-3.5" aria-hidden /> Ask a question

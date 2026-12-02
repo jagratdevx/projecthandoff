@@ -187,6 +187,9 @@ def create_app(settings: Settings | None = None, backend=None, persistent_cache_
             response.headers[name] = value
         if not request.url.path.startswith("/logs"):
             response.headers["Content-Security-Policy"] = _API_CSP
+        if request.url.path.startswith("/api/auth/"):
+            # Auth responses carry tokens/verification decisions; never cache.
+            response.headers["Cache-Control"] = "no-store"
         # Direct TLS, or a reverse proxy that terminated it upstream.
         forwarded = request.headers.get("x-forwarded-proto", "")
         scheme = (forwarded.split(",")[0].strip() or request.url.scheme).lower()

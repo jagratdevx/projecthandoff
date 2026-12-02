@@ -273,7 +273,7 @@ export function Gigs() {
     action: "claim" | "submit" | "approve" | "reopen",
     success: string,
   ): Promise<boolean> => {
-    if (readOnly) return false;
+    if (readOnly || busy !== null) return false;
     setBusy(`${gig.gig_id}:${action}`);
     try {
       await api(`/api/gigs/${gig.gig_id}/${action}`, { method: "POST" });
@@ -290,7 +290,7 @@ export function Gigs() {
 
   const confirmClaim = async () => {
     if (!claimTarget) return;
-    const ok = await act(claimTarget, "claim", "Gig claimed — it is yours to finish");
+    const ok = await act(claimTarget, "claim", "Gig claimed — a task was added to your Tasks.");
     if (ok) {
       setClaimTarget(null);
       setStatusFilter("mine");
@@ -334,7 +334,12 @@ export function Gigs() {
     if (readOnly) return null;
     if (scope === "board") {
       return (
-        <Button variant="secondary" className="px-3 py-1.5 text-xs" onClick={() => setClaimTarget(gig)}>
+        <Button
+          variant="secondary"
+          className="px-3 py-1.5 text-xs"
+          disabled={busy !== null}
+          onClick={() => setClaimTarget(gig)}
+        >
           Claim gig
         </Button>
       );
@@ -352,7 +357,8 @@ export function Gigs() {
           <Button
             className="px-3 py-1.5 text-xs"
             loading={isBusy(gig, "submit")}
-            onClick={() => void act(gig, "submit", "Submitted — leadership will review it")}
+            disabled={busy !== null}
+            onClick={() => void act(gig, "submit", "Submitted to your coordinator for review.")}
           >
             <Send className="h-3.5 w-3.5" aria-hidden /> Submit for review
           </Button>
@@ -377,7 +383,8 @@ export function Gigs() {
           <Button
             className="px-3 py-1.5 text-xs"
             loading={isBusy(gig, "approve")}
-            onClick={() => void act(gig, "approve", "Gig approved — points awarded")}
+            disabled={busy !== null}
+            onClick={() => void act(gig, "approve", "Approved — points awarded to the claimant.")}
           >
             <Check className="h-3.5 w-3.5" aria-hidden /> Approve
           </Button>
@@ -385,7 +392,8 @@ export function Gigs() {
             variant="secondary"
             className="px-3 py-1.5 text-xs"
             loading={isBusy(gig, "reopen")}
-            onClick={() => void act(gig, "reopen", "Gig reopened for more work")}
+            disabled={busy !== null}
+            onClick={() => void act(gig, "reopen", "Gig reopened — it is back on the community board.")}
           >
             <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reopen
           </Button>
@@ -397,7 +405,8 @@ export function Gigs() {
         variant="secondary"
         className="px-3 py-1.5 text-xs"
         loading={isBusy(gig, "reopen")}
-        onClick={() => void act(gig, "reopen", "Gig reopened — it is back on the board")}
+        disabled={busy !== null}
+        onClick={() => void act(gig, "reopen", "Gig reopened — it is back on the community board.")}
       >
         <RotateCcw className="h-3.5 w-3.5" aria-hidden /> Reopen
       </Button>

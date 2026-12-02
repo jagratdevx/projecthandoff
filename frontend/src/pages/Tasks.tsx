@@ -23,7 +23,6 @@ import {
   PageHeader,
   Select,
   SkeletonList,
-  Tabs,
   Textarea,
 } from "../components/ui";
 import { formatDate } from "../lib/format";
@@ -33,7 +32,6 @@ const VOLUNTEER_STATUSES = ["Open", "In Progress", "Under Review", "All"] as con
 const FULL_ACCESS_ROLES = ["owner", "admin", "council", "teacher"];
 
 type StatusFilter = (typeof TASK_STATUSES)[number] | "Open";
-type ScopeTab = "mine" | "all";
 
 interface DeadlineState {
   kind: "overdue" | "due-soon";
@@ -297,7 +295,10 @@ export function Tasks() {
     setBulkMemberId("");
     const who = member?.name ?? "the selected member";
     if (failed.length === 0) {
-      toast.push("success", `${succeeded} task${succeeded === 1 ? "" : "s"} assigned to ${who}`);
+      toast.push(
+        "success",
+        `Assigned ${succeeded} task${succeeded === 1 ? "" : "s"} — the members will see them in My tasks.`,
+      );
     } else if (succeeded === 0) {
       toast.push("error", `No tasks were assigned — all ${failed.length} updates failed`);
     } else {
@@ -346,11 +347,7 @@ export function Tasks() {
 
   const emptyTitle = volunteer ? (mineOnly ? "No tasks assigned to you" : "No tasks in this view") : "No tasks found";
   const emptyDescription = volunteer
-    ? mineOnly
-      ? statusFilter === "Open"
-        ? "Nothing open is assigned to you right now. Switch to “All visible” to browse the queue, or ask your coordinator for work."
-        : "Nothing matches this status on your list. Switch to “All visible” or pick another status."
-      : "No visible tasks match this filter. Try another status, or clear the search."
+    ? "Nothing is assigned to you in this view. Ask your coordinator for work, or clear the search/filters."
     : "No tasks match these filters. Clear the search, widen a filter, or create a task to get work moving.";
 
   const create = async (event: React.FormEvent) => {
@@ -366,7 +363,7 @@ export function Tasks() {
           assigned_to: form.assigned_to || undefined,
         },
       });
-      toast.push("success", "Task created");
+      toast.push("success", "Task created — it is now on the Tasks board.");
       setCreateOpen(false);
       setForm(EMPTY_TASK);
       void reload();
@@ -424,16 +421,9 @@ export function Tasks() {
         </div>
         {volunteer ? (
           <div className="flex flex-wrap items-center gap-2">
-            <div role="group" aria-label="Task scope">
-              <Tabs<ScopeTab>
-                tabs={[
-                  { id: "mine", label: "Assigned to me" },
-                  { id: "all", label: "All visible" },
-                ]}
-                value={mineOnly ? "mine" : "all"}
-                onChange={(tab) => updateFilters({ mineOnly: tab === "mine" })}
-              />
-            </div>
+            <p className="rounded-full border border-stone-200 px-3 py-1.5 text-xs font-semibold text-stone-600 dark:border-stone-700 dark:text-stone-300">
+              Assigned to me
+            </p>
             <Input
               placeholder="Search tasks…"
               value={query}
@@ -525,11 +515,7 @@ export function Tasks() {
           title={emptyTitle}
           description={emptyDescription}
           action={
-            volunteer && mineOnly ? (
-              <Button variant="secondary" onClick={() => updateFilters({ mineOnly: false, status: "All" })}>
-                Show all visible work
-              </Button>
-            ) : (
+            volunteer ? undefined : (
               <AdminOnly>
                 <Button onClick={() => setCreateOpen(true)}>
                   <Plus className="h-4 w-4" aria-hidden /> New task
@@ -567,7 +553,7 @@ export function Tasks() {
                     ))}
                   <Link
                     to={`/tasks/${task.task_id}`}
-                    className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg py-3 pr-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70 sm:pr-5"
+                    className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg py-3 pl-3 pr-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/70 sm:pl-4 sm:pr-5"
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex min-w-0 items-center gap-2">

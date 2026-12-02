@@ -65,6 +65,7 @@ function PromptModal({
   onChange,
   onSubmit,
   busy,
+  disabled = false,
   hint,
   destructive = false,
 }: {
@@ -79,6 +80,7 @@ function PromptModal({
   onChange: (value: string) => void;
   onSubmit: () => void;
   busy: boolean;
+  disabled?: boolean;
   hint?: string;
   destructive?: boolean;
 }) {
@@ -97,7 +99,7 @@ function PromptModal({
         </Field>
         {hint && <p className="text-xs leading-relaxed text-stone-500 dark:text-stone-400">{hint}</p>}
         <div className="flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={onClose}>
+          <Button type="button" variant="secondary" onClick={onClose} disabled={disabled}>
             Cancel
           </Button>
           <Button type="submit" variant={destructive ? "danger" : "primary"} loading={busy}>
@@ -122,7 +124,9 @@ export function HandoverDetail() {
   );
   const members = useMembers(data?.handover.status === "draft");
 
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<
+    "draft" | "submit" | "accept" | "reject" | "clarify" | "respond" | "cancel" | null
+  >(null);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const [clarifyOpen, setClarifyOpen] = useState(false);
@@ -136,6 +140,8 @@ export function HandoverDetail() {
 
   if (loading && !data) return <SkeletonList rows={4} />;
   if (error || !data) return <p className="text-sm text-red-600 dark:text-red-400">{error ?? "Handover not found"}</p>;
+
+  const isBusy = busy !== null;
 
   const { handover, task, comments, names } = data;
   const isProposedOwner = handover.proposed_owner_id === user?.user_id;
@@ -163,7 +169,7 @@ export function HandoverDetail() {
   const saveDraftEdits = async (event: FormEvent) => {
     event.preventDefault();
     if (!editor) return;
-    setBusy(true);
+    setBusy("draft");
     setEditorError(null);
     try {
       await api(`/api/handovers/${handover.handover_id}`, {
@@ -180,31 +186,36 @@ export function HandoverDetail() {
           deadline: editor.deadline,
         },
       });
-      toast.push("success", "Draft saved — still only visible to you");
+      toast.push("success", "Draft saved — only you can see it until you send it.");
       setEditorOpen(false);
       void reload();
     } catch (err) {
       setEditorError(err instanceof Error ? err.message : "Could not save the draft");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const submitDraft = async () => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusy("submit");
     try {
       await api(`/api/handovers/${handover.handover_id}/submit`, { method: "POST" });
-      toast.push("success", "Handover submitted — the proposed owner has been notified");
+      toast.push(
+        "success",
+        `Handover sent to ${names[handover.proposed_owner_id] ?? "the proposed owner"}.`,
+      );
       void reload();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Could not submit the handover");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
   const act = async (path: string, body: Record<string, unknown> | undefined, successMessage: string) => {
-    setBusy(true);
+    if (isBusy) return;
+    setBusy(path as Exclude<typeof busy, null>);
     try {
       await api(`/api/handovers/${handover.handover_id}/${path}`, { method: "POST", body });
       toast.push("success", successMessage);
@@ -216,7 +227,7 @@ export function HandoverDetail() {
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Action failed");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
 
@@ -325,10 +336,10 @@ export function HandoverDetail() {
           </div>
           {isDraftAuthor && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="secondary" className="min-h-11" onClick={startEditing}>
+              <Button variant="secondary" className="min-h-11" onClick={startEditing} disabled={isBusy}>
                 <PenLine className="h-4 w-4" aria-hidden /> Edit draft
               </Button>
-              <Button className="min-h-11" loading={busy} onClick={() => void submitDraft()}>
+              <Button className="min-h-11" loading={busy === "submit"} disabled={isBusy} onClick={() => void submitDraft()}>
                 <Send className="h-4 w-4" aria-hidden /> Submit handover
               </Button>
             </div>
@@ -343,13 +354,25 @@ export function HandoverDetail() {
               ? "You have been asked to take over this task. Review the context below before accepting."
               : `You can review this handover${handover.department_name ? ` for ${handover.department_name}` : ""}. Check the context below before deciding.`}
           </p>
-          <Button onClick={() => void act("accept", undefined, "Handover accepted — the task is now yours")} loading={busy}>
+          <Button
+            onClick={() => void act("accept", undefined, "Handover accepted — the previous owner and coordinators can see it.")}
+            loading={busy === "accept"}
+            disabled={isBusy}
+          >
             <Check className="h-4 w-4" aria-hidden /> Accept
           </Button>
-          <Button variant="secondary" onClick={() => { setRejectReason(""); setRejectOpen(true); }}>
+          <Button
+            variant="secondary"
+            disabled={isBusy}
+            onClick={() => { setRejectReason(""); setRejectOpen(true); }}
+          >
             <X className="h-4 w-4" aria-hidden /> Reject
           </Button>
-          <Button variant="ghost" onClick={() => { setClarifyQuestion(""); setClarifyOpen(true); }}>
+          <Button
+            variant="ghost"
+            disabled={isBusy}
+            onClick={() => { setClarifyQuestion(""); setClarifyOpen(true); }}
+          >
             <MessageCircleQuestion className="h-4 w-4" aria-hidden /> Ask for clarification
           </Button>
         </div>
@@ -361,7 +384,7 @@ export function HandoverDetail() {
             {names[handover.proposed_owner_id] ?? "The proposed owner"} asked a question below. Respond to return the
             handover to pending.
           </p>
-          <Button onClick={() => { setRespondMessage(""); setRespondOpen(true); }} loading={busy}>
+          <Button onClick={() => { setRespondMessage(""); setRespondOpen(true); }} disabled={isBusy}>
             <Reply className="h-4 w-4" aria-hidden /> Respond
           </Button>
         </div>
@@ -447,10 +470,10 @@ export function HandoverDetail() {
                   </Field>
                 </div>
                 <div className="flex flex-wrap justify-end gap-2">
-                  <Button type="button" variant="secondary" onClick={() => setEditorOpen(false)} disabled={busy}>
+                  <Button type="button" variant="secondary" onClick={() => setEditorOpen(false)} disabled={isBusy}>
                     Cancel
                   </Button>
-                  <Button type="submit" loading={busy}>
+                  <Button type="submit" loading={busy === "draft"} disabled={isBusy}>
                     Save draft
                   </Button>
                 </div>
@@ -550,12 +573,21 @@ export function HandoverDetail() {
               ) : null}
               <div className="space-y-2">
                 {handover.status === "pending" && (
-                  <Button variant="secondary" className="w-full" onClick={() => setCancelOpen(true)}>
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    disabled={isBusy}
+                    onClick={() => setCancelOpen(true)}
+                  >
                     Cancel this handover
                   </Button>
                 )}
                 {handover.status === "clarification_requested" && (
-                  <Button className="w-full" onClick={() => { setRespondMessage(""); setRespondOpen(true); }}>
+                  <Button
+                    className="w-full"
+                    disabled={isBusy}
+                    onClick={() => { setRespondMessage(""); setRespondOpen(true); }}
+                  >
                     Respond to question
                   </Button>
                 )}
@@ -567,7 +599,7 @@ export function HandoverDetail() {
 
       <PromptModal
         open={rejectOpen}
-        onClose={() => setRejectOpen(false)}
+        onClose={() => { if (!isBusy) setRejectOpen(false); }}
         title="Reject handover"
         description="The current owner keeps the task. Your reason is posted to the task discussion."
         label="Reason *"
@@ -576,14 +608,21 @@ export function HandoverDetail() {
         submitLabel="Reject handover"
         value={rejectReason}
         onChange={setRejectReason}
-        onSubmit={() => void act("reject", { reason: rejectReason.trim() }, "Handover rejected — ownership unchanged")}
-        busy={busy}
+        onSubmit={() =>
+          void act(
+            "reject",
+            { reason: rejectReason.trim() },
+            "Handover declined — your reason is posted to the task for the previous owner.",
+          )
+        }
+        busy={busy === "reject"}
+        disabled={isBusy}
         destructive
       />
 
       <PromptModal
         open={clarifyOpen}
-        onClose={() => setClarifyOpen(false)}
+        onClose={() => { if (!isBusy) setClarifyOpen(false); }}
         title="Ask for clarification"
         label="Your question *"
         placeholder="Which motor controller is being replaced?"
@@ -591,31 +630,41 @@ export function HandoverDetail() {
         submitLabel="Send question"
         value={clarifyQuestion}
         onChange={setClarifyQuestion}
-        onSubmit={() => void act("clarify", { question: clarifyQuestion.trim() }, "Clarification requested")}
-        busy={busy}
+        onSubmit={() =>
+          void act("clarify", { question: clarifyQuestion.trim() }, "Your message was sent to the other member and coordinators.")
+        }
+        busy={busy === "clarify"}
+        disabled={isBusy}
       />
 
       <PromptModal
         open={respondOpen}
-        onClose={() => setRespondOpen(false)}
+        onClose={() => { if (!isBusy) setRespondOpen(false); }}
         title="Respond to clarification"
         label="Your answer *"
         placeholder="The spark MAX, not the talon…"
         submitLabel="Send response"
         value={respondMessage}
         onChange={setRespondMessage}
-        onSubmit={() => void act("respond", { message: respondMessage.trim() }, "Response sent — handover back to pending")}
-        busy={busy}
+        onSubmit={() =>
+          void act(
+            "respond",
+            { message: respondMessage.trim() },
+            "Your message was sent to the other member and coordinators.",
+          )
+        }
+        busy={busy === "respond"}
+        disabled={isBusy}
       />
 
       <ConfirmDialog
         open={cancelOpen}
-        onClose={() => setCancelOpen(false)}
+        onClose={() => { if (!isBusy) setCancelOpen(false); }}
         onConfirm={() => void act("cancel", undefined, "Handover cancelled")}
         title="Cancel handover"
         message="Cancel this pending handover? The task stays with you."
         confirmLabel="Cancel handover"
-        loading={busy}
+        loading={busy === "cancel"}
       />
     </div>
   );

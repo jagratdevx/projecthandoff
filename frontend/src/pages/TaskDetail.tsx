@@ -139,6 +139,11 @@ export function TaskDetail() {
   const [comment, setComment] = useState("");
   const [posting, setPosting] = useState(false);
   const [statusValue, setStatusValue] = useState<TaskStatus | null>(null);
+  const [requestingStatus, setRequestingStatus] = useState<TaskStatus | null>(null);
+  const [patching, setPatching] = useState(false);
+  const [deletingAttachmentId, setDeletingAttachmentId] = useState<string | null>(null);
+  const [deletingTask, setDeletingTask] = useState(false);
+  const [reviewingRequest, setReviewingRequest] = useState<{ id: string; action: "approve" | "reject" } | null>(null);
   const [descriptionDraft, setDescriptionDraft] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [handoverOpen, setHandoverOpen] = useState(false);
@@ -167,6 +172,8 @@ export function TaskDetail() {
   const statusLockedForVolunteer = !canManageTask && !!myPendingRequest;
 
   const patchTask = async (patch: Record<string, unknown>, successMessage: string) => {
+    if (patching) return;
+    setPatching(true);
     try {
       await api(`/api/tasks/${task.task_id}`, { method: "PATCH", body: patch });
       toast.push("success", successMessage);
@@ -175,35 +182,50 @@ export function TaskDetail() {
       void reload();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Update failed");
+    } finally {
+      setPatching(false);
     }
   };
 
   const requestStatus = async (value: TaskStatus) => {
+    if (requestingStatus) return;
     if (myPendingRequest) {
       toast.push("error", "You already have a status change waiting for approval");
       return;
     }
+    setRequestingStatus(value);
     try {
       await api(`/api/tasks/${task.task_id}/status-requests`, {
         method: "POST",
         body: { status: value },
       });
-      toast.push("success", `Status change to ${value} sent for coordinator approval`);
+      toast.push("success", "Status change request sent to your coordinator and admins.");
       setStatusValue(null);
       void reloadStatusRequests();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Could not request status change");
+    } finally {
+      setRequestingStatus(null);
     }
   };
 
   const reviewStatusRequest = async (requestId: string, action: "approve" | "reject") => {
+    if (reviewingRequest) return;
+    setReviewingRequest({ id: requestId, action });
     try {
       await api(`/api/tasks/status-requests/${requestId}/${action}`, { method: "POST" });
-      toast.push("success", action === "approve" ? "Status change approved" : "Status change rejected");
+      toast.push(
+        "success",
+        action === "approve"
+          ? "Status change approved — the requester has been notified."
+          : "Status change rejected — the requester has been notified.",
+      );
       void reload();
       void reloadStatusRequests();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Could not review status change");
+    } finally {
+      setReviewingRequest(null);
     }
   };
 
@@ -214,6 +236,7 @@ export function TaskDetail() {
     try {
       await api(`/api/tasks/${task.task_id}/comments`, { method: "POST", body: { comment: comment.trim() } });
       setComment("");
+      toast.push("success", "Comment posted to the task discussion.");
       void reload();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Could not post comment");
@@ -242,22 +265,30 @@ export function TaskDetail() {
   };
 
   const deleteAttachment = async (attachmentId: string) => {
+    if (deletingAttachmentId) return;
+    setDeletingAttachmentId(attachmentId);
     try {
       await api(`/api/attachments/${attachmentId}`, { method: "DELETE" });
       toast.push("success", "File deleted");
       void reload();
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeletingAttachmentId(null);
     }
   };
 
   const deleteTask = async () => {
+    if (deletingTask) return;
+    setDeletingTask(true);
     try {
       await api(`/api/tasks/${task.task_id}`, { method: "DELETE" });
       toast.push("success", "Task deleted");
       navigate("/tasks");
     } catch (err) {
       toast.push("error", err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeletingTask(false);
     }
   };
 
@@ -325,11 +356,15 @@ export function TaskDetail() {
           },
         });
       }
+      const proposedName =
+        members.find((member) => member.user_id === handoverForm.proposed_owner_id)?.name ??
+        names[handoverForm.proposed_owner_id] ??
+        "the proposed owner";
       toast.push(
         "success",
         mode === "send"
-          ? "Handover sent — the proposed owner has been notified"
-          : "Draft saved — only you can see it until you send it",
+          ? `Handover sent to ${proposedName}.`
+          : "Draft saved — only you can see it until you send it.",
       );
       setHandoverOpen(false);
       setEditingDraftId(null);
@@ -410,10 +445,20 @@ export function TaskDetail() {
                         : "Tap the status the task should be in. It goes to a coordinator as a request; the task updates once they approve."
                   }
                 >
-                  {canManageTask ? (
+                  {task.gig_id ? (
+                    <div className="space-y-1.5">
+                      <p className="text-sm leading-relaxed text-stone-600 dark:text-stone-300">
+                        This task is reviewed through its gig. Submit the work from the Gigs board — approval there
+                        marks this task complete.
+                      </p>
+                      <Link to="/gigs" className="link-accent text-sm">
+                        Open the Gigs board
+                      </Link>
+                    </div>
+                  ) : canManageTask ? (
                     <Select
                       value={statusValue ?? task.status}
-                      disabled={statusLockedForVolunteer}
+                      disabled={statusLockedForVolunteer || patching}
                       onChange={(e) => {
                         const value = e.target.value as TaskStatus;
                         setStatusValue(value);
@@ -428,13 +473,16 @@ export function TaskDetail() {
                     <div role="group" aria-label="Request a status change" className="grid grid-cols-2 gap-2 sm:grid-cols-5">
                       {TASK_STATUSES.map((status) => {
                         const isCurrent = task.status === status;
+                        const sending = requestingStatus === status;
                         return (
                           <Button
                             key={status}
                             type="button"
                             variant="secondary"
-                            disabled={statusLockedForVolunteer || isCurrent}
+                            loading={sending}
+                            disabled={statusLockedForVolunteer || isCurrent || requestingStatus !== null}
                             aria-pressed={isCurrent}
+                            aria-busy={sending || undefined}
                             onClick={() => void requestStatus(status)}
                             className={`min-h-11 justify-center px-2 text-xs ${
                               isCurrent
@@ -442,7 +490,7 @@ export function TaskDetail() {
                                 : ""
                             }`}
                           >
-                            {isCurrent ? `${status} · current` : status}
+                            {sending ? "Sending…" : isCurrent ? `${status} · current` : status}
                           </Button>
                         );
                       })}
@@ -453,7 +501,7 @@ export function TaskDetail() {
               <Field label="Priority">
                 <Select
                   defaultValue={task.priority}
-                  disabled={!canManageTask}
+                  disabled={!canManageTask || patching}
                   onChange={(e) => void patchTask({ priority: e.target.value }, "Priority updated")}
                 >
                   {["Low", "Medium", "High", "Critical"].map((p) => (
@@ -464,7 +512,7 @@ export function TaskDetail() {
               <Field label="Assignee">
                 <Select
                   defaultValue={task.assigned_to}
-                  disabled={!canManageTask}
+                  disabled={!canManageTask || patching}
                   onChange={(e) => void patchTask({ assigned_to: e.target.value || undefined }, "Assignee updated")}
                 >
                   <option value="">Unassigned</option>
@@ -479,7 +527,7 @@ export function TaskDetail() {
                 <Input
                   type="date"
                   defaultValue={task.deadline}
-                  disabled={!canManageTask}
+                  disabled={!canManageTask || patching}
                   onChange={(e) => void patchTask({ deadline: e.target.value }, "Deadline updated")}
                 />
               </Field>
@@ -507,6 +555,7 @@ export function TaskDetail() {
                         Cancel
                       </Button>
                       <Button
+                        loading={patching}
                         onClick={() =>
                           void patchTask({ description: descriptionDraft }, "Description updated")
                         }
@@ -539,8 +588,19 @@ export function TaskDetail() {
                     </div>
                     {canManageTask && request.status === "pending" && (
                       <div className="flex gap-2">
-                        <Button onClick={() => void reviewStatusRequest(request.request_id, "approve")}>Approve</Button>
-                        <Button variant="secondary" onClick={() => void reviewStatusRequest(request.request_id, "reject")}>
+                        <Button
+                          loading={reviewingRequest?.id === request.request_id && reviewingRequest.action === "approve"}
+                          disabled={reviewingRequest !== null && reviewingRequest.id !== request.request_id}
+                          onClick={() => void reviewStatusRequest(request.request_id, "approve")}
+                        >
+                          Approve
+                        </Button>
+                        <Button
+                          variant="secondary"
+                          loading={reviewingRequest?.id === request.request_id && reviewingRequest.action === "reject"}
+                          disabled={reviewingRequest !== null && reviewingRequest.id !== request.request_id}
+                          onClick={() => void reviewStatusRequest(request.request_id, "reject")}
+                        >
                           Reject
                         </Button>
                       </div>
@@ -670,6 +730,8 @@ export function TaskDetail() {
                   <Button
                     variant="ghost"
                     className="p-1"
+                    loading={deletingAttachmentId === file.attachment_id}
+                    disabled={deletingAttachmentId !== null && deletingAttachmentId !== file.attachment_id}
                     onClick={() => void deleteAttachment(file.attachment_id)}
                     aria-label={`Delete ${file.file_name}`}
                   >
@@ -836,6 +898,7 @@ export function TaskDetail() {
         title="Delete task"
         message={`Delete “${task.title}”? This removes the task and its handover history from the board.`}
         confirmLabel="Delete task"
+        loading={deletingTask}
       />
     </div>
   );

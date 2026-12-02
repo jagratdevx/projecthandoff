@@ -31,6 +31,8 @@ async def dashboard(user: CurrentUser, db: DbDep) -> dict:
     names = {u["user_id"]: u["name"] for u in users}
     activity_rows = [a for a in await db.query("activity") if a.get("team_id") == team_id]
     my_points = await credits_for_user(db, team_id, user["user_id"])
+    # Department coordinators see their departments; full access sees all.
+    allowed_departments = await visible_department_ids(db, user, team_id)
 
     def progress(items: list[dict]) -> dict:
         completed = sum(1 for t in items if t.get("status") == "Completed")
@@ -71,14 +73,24 @@ async def dashboard(user: CurrentUser, db: DbDep) -> dict:
             "proposed_owner_name": names.get(h.get("proposed_owner_id", ""), ""),
         }
 
+    visible_event_ids = {
+        department.get("event_id", "")
+        for department in departments
+        if department.get("event_id")
+        and (allowed_departments is None or department.get("department_id") in allowed_departments)
+    }
     event_cards = []
     for e in sorted([e for e in events if e.get("status") != "Cancelled"], key=lambda x: x.get("start_date") or "9999"):
+        if allowed_departments is not None and e["event_id"] not in visible_event_ids:
+            continue
         e_tasks = [t for t in tasks if t.get("event_id") == e["event_id"]]
         event_cards.append({**e, "progress": progress(e_tasks)})
 
     department_cards = []
     for d in departments:
-        if d.get("status") != "Active":
+        if (d.get("status") or "Active").lower() != "active":
+            continue
+        if allowed_departments is not None and d.get("department_id") not in allowed_departments:
             continue
         d_tasks = [t for t in tasks if t.get("department_id") == d["department_id"]]
         department_cards.append({

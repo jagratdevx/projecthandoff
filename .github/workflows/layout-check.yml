@@ -5,6 +5,7 @@ name: Layout check
 # symlink shim.
 
 on:
+  workflow_dispatch:
   push:
     branches: [projecthandoff, main]
   pull_request:

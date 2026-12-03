@@ -598,11 +598,18 @@ class GoogleDriveBackend(DriveBackend):
         return await session.upload_file(folder_path, filename, data, mimetype, anchor=anchor, mapped_folder=mapped)
 
     async def download_file(self, file_id: str, team_id: str = "") -> bytes:
+        # Locally staged uploads (no Drive token yet) keep their bytes on disk;
+        # sending their id to Google is always an error.
+        if file_id.startswith("loc-"):
+            return await self._local.download_file(file_id)
         if team_id and self._session_for_team(team_id).token_file_exists():
             return await self._session_for_team(team_id).download_file(file_id)
         return await self._host.download_file(file_id)
 
     async def delete_file(self, file_id: str, team_id: str = "") -> None:
+        if file_id.startswith("loc-"):
+            await self._local.delete_file(file_id)
+            return
         if team_id and self._session_for_team(team_id).token_file_exists():
             await self._session_for_team(team_id).delete_file(file_id)
         else:

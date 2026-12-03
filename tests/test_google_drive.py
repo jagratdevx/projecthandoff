@@ -372,3 +372,17 @@ def test_team_mapped_paths_resolve_into_anchor_folder(drive_env):
     names2 = sorted(f["name"] for f in kids2.get("files", []))
     assert club_id not in names2
     assert "Projects" in names2
+
+
+def test_local_staged_files_download_and_delete(tmp_path):
+    """A team without Drive keeps uploads on local disk; ids must never be sent to Google."""
+    from conftest import make_settings
+
+    backend = GoogleDriveBackend(make_settings(tmp_path))
+    payload = b"locally staged bytes"
+    file_id = asyncio.run(backend.upload_file("TeamData/team-1/files", "notes.txt", payload))
+    assert file_id.startswith("loc-")
+    assert asyncio.run(backend.download_file(file_id, "team-1")) == payload
+    asyncio.run(backend.delete_file(file_id, "team-1"))
+    with pytest.raises(NotFoundError):
+        asyncio.run(backend.download_file(file_id, "team-1"))

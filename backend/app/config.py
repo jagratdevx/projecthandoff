@@ -3,6 +3,7 @@ from __future__ import annotations
 from functools import cached_property
 from pathlib import Path
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Project root — anchors cwd-relative defaults so the app behaves the same
@@ -31,6 +32,17 @@ class Settings(BaseSettings):
     storage_mode: str = "auto"
     allow_local_storage: bool = False
     local_data_dir: str = str(PROJECT_ROOT / "data")
+
+    @field_validator("local_data_dir", mode="before")
+    @classmethod
+    def _default_local_data_dir(cls, value: object) -> str:
+        """An empty PH_LOCAL_DATA_DIR must mean the default, not the cwd.
+
+        pydantic passes "" through, and Path("").resolve() is the process cwd —
+        which made the backend and scripts stage files in different folders.
+        """
+        text = str(value).strip() if value is not None else ""
+        return text or str(PROJECT_ROOT / "data")
 
     # Supabase (Postgres) — structured tables live here when enabled.
     # File uploads still use Google Drive via the team's connected account.

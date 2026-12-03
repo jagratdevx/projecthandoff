@@ -386,3 +386,11 @@ def test_local_staged_files_download_and_delete(tmp_path):
     asyncio.run(backend.delete_file(file_id, "team-1"))
     with pytest.raises(NotFoundError):
         asyncio.run(backend.download_file(file_id, "team-1"))
+
+
+def test_empty_local_data_dir_uses_project_default(tmp_path):
+    """An empty PH_LOCAL_DATA_DIR must not resolve to the process cwd."""
+    from app.config import PROJECT_ROOT
+
+    settings = Settings(local_data_dir="")
+    assert settings.local_data_dir == str(PROJECT_ROOT / "data")

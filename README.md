@@ -4,6 +4,48 @@ A production-quality team coordination web app for student clubs — with a **st
 
 > **Why this split?** Tasks, members, handovers and every other table live in Supabase, so the app is fast and needs no Drive round-trip for a page load. Uploaded files and CSV snapshots live in the team's own Drive, so the club's artifacts stay browsable in Drive and survive any database reset. Google Drive mode (all data as CSV files in Drive) and an explicit local mode still work.
 
+## Table of contents
+
+- [Purpose — why this app exists](#purpose--why-this-app-exists)
+  - [The storage philosophy, in one paragraph](#the-storage-philosophy-in-one-paragraph)
+- [Features](#features)
+- [Stack](#stack)
+- [Quickstart (local development)](#quickstart-local-development)
+  - [0. Configure everything with one command (macOS, Linux, Windows)](#0-configure-everything-with-one-command-macos-linux-windows)
+  - [1. Backend](#1-backend)
+  - [2. Frontend](#2-frontend)
+  - [Live backend logs in the browser](#live-backend-logs-in-the-browser)
+- [Google Drive setup — step by step](#google-drive-setup--step-by-step)
+  - [Step 1 — Create a Google Cloud project](#step-1--create-a-google-cloud-project)
+  - [Step 2 — Enable the Google Drive API](#step-2--enable-the-google-drive-api)
+  - [Step 3 — Configure the OAuth consent screen](#step-3--configure-the-oauth-consent-screen)
+  - [Step 4 — Create the OAuth client](#step-4--create-the-oauth-client)
+  - [Step 5 — Create the team in the app](#step-5--create-the-team-in-the-app)
+  - [Legacy single-organizer mode (optional)](#legacy-single-organizer-mode-optional)
+  - [Troubleshooting Google setup](#troubleshooting-google-setup)
+- [Using the app — the guided tour](#using-the-app--the-guided-tour)
+  - [Accounts: register, log in, join a team](#accounts-register-log-in-join-a-team)
+    - [Join with a team code](#join-with-a-team-code)
+  - [Roles — who can do what](#roles--who-can-do-what)
+  - [Projects](#projects)
+  - [Tasks](#tasks)
+  - [Gigs — pick up work without waiting for an assignment](#gigs--pick-up-work-without-waiting-for-an-assignment)
+  - [Exceptional-work awards](#exceptional-work-awards)
+  - [Handovers — the whole point](#handovers--the-whole-point)
+  - [Events & departments](#events--departments)
+  - [Attachments](#attachments)
+  - [Dashboard & activity](#dashboard--activity)
+  - [Settings](#settings)
+  - [How syncing works (and why it feels fast)](#how-syncing-works-and-why-it-feels-fast)
+- [Configuration (`PH_`-prefixed, see `.env.example`)](#configuration-ph_-prefixed-see-envexample)
+  - [Storage modes](#storage-modes)
+  - [Security defaults](#security-defaults)
+  - [Deploying for real](#deploying-for-real)
+- [Tests](#tests)
+- [Project layout](#project-layout)
+- [Data storage layout](#data-storage-layout)
+- [Security notes](#security-notes)
+
 ---
 
 ## Purpose — why this app exists

@@ -444,3 +444,7 @@ Teams without a linked folder keep their data under `<root>/TeamData/{team_id}/â
 - OAuth state: signed and verified on the callback; the post-login redirect path is validated to be a local path only.
 - Uploads: extension allow-list, size cap, filename sanitization, non-guessable storage keys.
 - Secrets (`.env`, OAuth tokens, client secrets) are gitignored and never logged.
+
+License
+
+ProjectHandoff is open-source software licensed under the MIT License. Student clubs, event organizers, and developers are free to use, modify, self-host, and distribute this projectâ€”just keep the original copyright and license notice intact.
